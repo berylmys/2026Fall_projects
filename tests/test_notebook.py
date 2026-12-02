@@ -1,0 +1,58 @@
+"""Run notebooks/report.ipynb from top to bottom on the synthetic test data.
+
+This checks that the notebook has no hidden state: it must run cleanly in a
+fresh kernel, in order. Skipped if nbformat/nbclient/ipykernel are not installed.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+import yaml
+
+nbformat = pytest.importorskip("nbformat")
+nbclient = pytest.importorskip("nbclient")
+pytest.importorskip("ipykernel")
+
+ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOK = ROOT / "notebooks" / "report.ipynb"
+
+
+def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, monkeypatch):
+    cfg = {
+        "data": {"sightings_csv": str(csv_path), "population_csv": str(population_path)},
+        "output_dir": "out",
+        "years": "complete",
+        "seed": 1,
+        "n_boot": 30,
+        "experiments": {
+            "h1_per_capita": {"per": 10000},
+            "h2_trend": {"per": 100000, "repeat_window_days": 30,
+                         "baseline_end": 2017, "test_years": [2018, 2019]},
+            "h3_seasonality": {},
+            "h4_concentration": {"unit": "Incident Zip", "top_fraction": 0.1},
+            "h5_repeats": {"windows": [7, 30]},
+        },
+    }
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg))
+
+    # The kernel is a separate process: pass the config and the package path through env vars.
+    monkeypatch.setenv("RATSIGHT_CONFIG", str(cfg_path))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        [str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]))
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+
+    nb = nbformat.read(NOTEBOOK, as_version=4)
+    client = nbclient.NotebookClient(
+        nb, timeout=300, kernel_name="python3",
+        resources={"metadata": {"path": str(NOTEBOOK.parent)}})
+    client.execute()  # raises CellExecutionError if any cell fails
+
+    out = tmp_path / "out"
+    for name in ["h1_per_capita", "h2_trends", "h3_monthly", "h4_concentration",
+                 "h5_sensitivity"]:
+        assert (out / "tables" / f"{name}.csv").exists()
+    assert (out / "figures" / "h1_per_capita.png").exists()

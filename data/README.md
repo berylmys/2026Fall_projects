@@ -5,7 +5,7 @@
 | File | Committed? | Source |
 |---|---|---|
 | `population_boroughs.csv` | yes | U.S. Census 2010 and 2020 borough populations, as published by NYC Department of City Planning: [2010 table PL-P5](https://www.nyc.gov/assets/planning/download/pdf/data-maps/nyc-population/census2010/t_pl_p5_nyc.pdf), [2020 redistricting presentation](https://www.nyc.gov/assets/districting/downloads/pdf/dcp-presentation-5-11-22.pdf) |
-| `raw/Rat_Sightings.csv` | **no** (95 MB, git-ignored) | NYC Open Data, [Rat Sightings (3q43-55fe)](https://data.cityofnewyork.us/Social-Services/Rat-Sightings/3q43-55fe), 311 service requests |
+| `raw/Rat_Sightings.csv` | yes (95 MB, the June-2023 snapshot used for every result) | NYC Open Data, [Rat Sightings (3q43-55fe)](https://data.cityofnewyork.us/Social-Services/Rat-Sightings/3q43-55fe), 311 service requests |
 
 ## Getting the raw 311 data
 

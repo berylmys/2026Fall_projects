@@ -6,3 +6,8 @@ PyYAML>=6.0
 requests>=2.28
 pytest>=7.0
 pytest-cov>=4.0
+# notebook + notebook test
+jupyterlab>=4.0
+ipykernel>=6.0
+nbformat>=5.7
+nbclient>=0.7
