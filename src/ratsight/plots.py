@@ -89,7 +89,7 @@ def plot_monthly(original: pd.Series, corrected: pd.DataFrame, path: Path) -> Pa
     ax.set_xticks(months, ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"])
     ax.set_ylim(bottom=0, top=float(corrected["max"].max()) * 1.35)
     ax.legend(frameon=False, labelcolor=TEXT, loc="upper left", ncol=2, fontsize=8)
-    _style(ax, "H3  Complaints per month", "complaints")
+    _style(ax, "S1  Complaints per month", "complaints")
     return _save(fig, path)
 
 
@@ -101,7 +101,7 @@ def plot_concentration(conc: pd.DataFrame, path: Path) -> Path:
     ax.plot(conc["year"], conc["gini"], color=SERIES[0], linewidth=2, marker="o",
             markersize=5, label="Gini across ZIP codes")
     ax.legend(frameon=False, labelcolor=TEXT)
-    _style(ax, "H4  Spatial concentration of complaints (higher = more concentrated)",
+    _style(ax, "H3  Spatial concentration of complaints (higher = more concentrated)",
            "Gini")
     return _save(fig, path)
 
@@ -116,6 +116,6 @@ def plot_index_comparison(annual: pd.DataFrame, path: Path, series: dict[str, st
     ax.axhline(100, color=MUTED, linewidth=0.8, linestyle=":")
     ax.legend(frameon=False, labelcolor=TEXT, fontsize=8, loc="upper left")
     first = int(annual["year"].iloc[0])
-    _style(ax, f"H6  311 complaints vs. rodent inspections ({first} = 100)",
+    _style(ax, f"H4  311 complaints vs. rodent inspections ({first} = 100)",
            f"index ({first} = 100)")
     return _save(fig, path)

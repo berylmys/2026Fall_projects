@@ -14,20 +14,25 @@ seed: 597
 n_boot: 1000
 
 experiments:
-  h1_per_capita:
+  # Main hypotheses: one for each claim in the original analysis
+  h1_per_capita:            # "Brooklyn has the most complaints per capita"
     per: 10000
-  h2_trend:
+  h2_trend:                 # "getting worse year after year"
     per: 100000
     repeat_window_days: 30
     baseline_end: 2019
     test_years: [2021, 2022]
-  h3_seasonality: {}
-  h4_concentration:
+  h3_concentration:         # "rats have spread" (heat maps)
     unit: Incident Zip
     top_fraction: 0.1
-  h5_repeats:
-    windows: [7, 30, 90]
-  h6_inspections:
+    map_years: [2010, 2016, 2022]   # the three heat maps in the original
+  h4_inspections:           # the original's inspection analysis
     inspection_types: [initial]   # initial = complaint-driven or proactive first visits
     per: 100000
     baseline_end: 2019            # also test the trend up to this year (inspections fell in 2020-21)
+    similar_ratio: 0.5            # inspection share must grow >= this fraction as fast as complaints
+
+  # Supplementary checks (reported in docs/critique.md, not main hypotheses)
+  s1_seasonality: {}
+  s2_repeats:
+    windows: [7, 30, 90]

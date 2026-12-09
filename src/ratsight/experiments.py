@@ -71,7 +71,12 @@ def h1_per_capita(ctx: Context, per: int = 10_000) -> Result:
 
 def h2_trend(ctx: Context, per: int = 100_000, repeat_window_days: int = 30,
              baseline_end: int = 2019, test_years: tuple[int, ...] = (2021, 2022)) -> Result:
-    """H2: complaints rise *steadily*, even per capita and after removing repeats."""
+    """H2: complaints per capita show an upward trend, even after removing repeat complaints.
+
+    The original said the problem is "getting worse year after year". This tests the
+    substance of that claim (an upward trend in the rate), not the literal wording; how
+    many single years went up is reported as context.
+    """
     df = ctx.sightings[ctx.sightings["year"].isin(ctx.years)].copy()
     df["repeat"] = metrics.mark_repeat_complaints(df, repeat_window_days)
     city_pop = ctx.population.groupby("year")["population"].sum()
@@ -108,28 +113,34 @@ def h2_trend(ctx: Context, per: int = 100_000, repeat_window_days: int = 30,
                                 "rate", "H2  Complaints per 100,000 residents by borough",
                                 "per 100k", by="borough"),
     ]
-    pc = trends.set_index("series").loc["per_100k"]
+    t = trends.set_index("series")
+    pc, ep = t.loc["per_100k"], t.loc["episodes_per_100k"]
     above = breaks.loc[breaks["above"], "x"].astype(int).tolist()
+    label = ("SUPPORTED" if pc.slope_low > 0 and ep.slope_low > 0
+             else "PARTLY SUPPORTED" if pc.slope_low > 0 or ep.slope_low > 0
+             else "NOT SUPPORTED")
     verdict = (
-        f"PARTLY SUPPORTED: upward trend per capita (Theil-Sen {pc.slope_per_year:.1f}/100k/yr, "
-        f"95% CI {pc.slope_low:.1f} to {pc.slope_high:.1f}, Kendall p={pc.p_value:.3f}), but it is NOT "
-        f"'year after year': the rate rose in only {yoy_up} of {n_steps} year-to-year steps. "
-        f"Years above the {ctx.years[0]}-{baseline_end} trend band: {above or 'none'}."
+        f"{label}: complaints per 100k residents rose by {pc.slope_per_year:.1f}/yr "
+        f"(Theil-Sen, 95% CI {pc.slope_low:.1f} to {pc.slope_high:.1f}, Kendall p={pc.p_value:.3f}); "
+        f"after grouping repeat complaints the rise is {ep.slope_per_year:.1f}/yr "
+        f"(95% CI {ep.slope_low:.1f} to {ep.slope_high:.1f}). The rise was not steady: the rate went "
+        f"up in {yoy_up} of {n_steps} year-to-year steps. Years above the {ctx.years[0]}-"
+        f"{baseline_end} trend band: {above or 'none'}."
     )
-    return Result("H2", "Complaints rise year after year (per capita, repeats removed)",
+    return Result("H2", "Complaints per capita trend upward, even without repeat complaints",
                   verdict, {"h2_annual": annual.round(2), "h2_trends": trends.round(4),
                             "h2_breaks": breaks.round(2), "h2_by_borough": borough.round(2)},
                   figs)
 
 
-def h3_seasonality(ctx: Context) -> Result:
-    """H3: the original monthly averages are biased by uneven month coverage."""
+def s1_seasonality(ctx: Context) -> Result:
+    """S1 (supplementary): the original monthly averages are biased by uneven month coverage."""
     orig = original.original_monthly_average(ctx.sightings)
     corr = metrics.monthly_profile(ctx.sightings, ctx.years)
     table = corr.copy()
     table["original_avg"] = orig
     table["bias_pct"] = (table["original_avg"] / table["mean"] - 1) * 100
-    fig = plots.plot_monthly(orig, corr, ctx.out_dir / "figures" / "h3_monthly.png")
+    fig = plots.plot_monthly(orig, corr, ctx.out_dir / "figures" / "s1_monthly.png")
     first_half = table.loc[1:6, "bias_pct"].mean()
     second_half = table.loc[7:12, "bias_pct"].mean()
     peak_o, peak_c = int(orig.idxmax()), int(corr["mean"].idxmax())
@@ -137,13 +148,17 @@ def h3_seasonality(ctx: Context) -> Result:
         f"SUPPORTED: original method overstates Jan-Jun by {first_half:.0f}% on average "
         f"vs {second_half:.0f}% for Jul-Dec. Peak month: original {peak_o}, corrected {peak_c}."
     )
-    return Result("H3", "Original monthly averages are biased", verdict,
-                  {"h3_monthly": table.round(1)}, [fig])
+    return Result("S1", "Original monthly averages are biased", verdict,
+                  {"s1_monthly": table.round(1)}, [fig])
 
 
-def h4_concentration(ctx: Context, unit: str = "Incident Zip",
-                     top_fraction: float = 0.1) -> Result:
-    """H4: complaints became less concentrated (the original's "spread" claim)."""
+def h3_concentration(ctx: Context, unit: str = "Incident Zip", top_fraction: float = 0.1,
+                     map_years: tuple[int, ...] = (2010, 2016, 2022)) -> Result:
+    """H3: complaints became less concentrated (the original's "spread" claim).
+
+    Also redoes the three heat maps the original used as evidence (``map_years``), to
+    show that its middle map plotted the first year's data twice.
+    """
     conc = metrics.concentration_by_year(ctx.sightings, unit, ctx.years, top_fraction)
     sub = ctx.sightings[ctx.sightings["year"].isin(ctx.years) & ctx.sightings[unit].notna()]
     table = sub.groupby(["year", unit]).size().unstack(fill_value=0).reindex(ctx.years)
@@ -154,7 +169,7 @@ def h4_concentration(ctx: Context, unit: str = "Incident Zip",
         highs.append(hi)
     conc["gini_low"], conc["gini_high"] = lows, highs
     trend = stats.trend_test(conc["year"], conc["gini"])
-    fig = plots.plot_concentration(conc, ctx.out_dir / "figures" / "h4_concentration.png")
+    fig = plots.plot_concentration(conc, ctx.out_dir / "figures" / "h3_concentration.png")
     direction = ("decreasing (more spread out)" if trend.significant_decrease
                  else "increasing (more concentrated)" if trend.significant_increase
                  else "no significant change")
@@ -165,12 +180,28 @@ def h4_concentration(ctx: Context, unit: str = "Incident Zip",
         f"(slope {trend.slope:.4f}/yr, 95% CI {trend.slope_low:.4f} to {trend.slope_high:.4f})."
     )
     verdict = ("SUPPORTED: " if trend.significant_decrease else "NOT SUPPORTED: ") + verdict
-    return Result("H4", "Complaints became more spread out over time", verdict,
-                  {"h4_concentration": conc.round(4)}, [fig])
+    tables = {"h3_concentration": conc.round(4)}
+    present = set(ctx.sightings["year"].unique())
+    if len(map_years) == 3 and set(map_years) <= present:
+        layers = original.original_heatmap_layers(ctx.sightings, tuple(map_years))
+        with_coords = ctx.sightings.dropna(subset=["Latitude", "Longitude"])
+        actual = with_coords["year"].value_counts()
+        maps = pd.DataFrame([
+            {"map_label": str(y), "layers": len(layers[str(y)]),
+             "points_shown": int(sum(layers[str(y)])), "points_that_year": int(actual.get(y, 0))}
+            for y in map_years]).set_index("map_label")
+        tables["h3_original_maps"] = maps
+        mid = maps.iloc[1]
+        verdict += (
+            f" The original's '{maps.index[1]}' heat map shows the {map_years[0]} points twice "
+            f"({int(mid.points_shown):,} points in {int(mid.layers)} layers) instead of the "
+            f"{int(mid.points_that_year):,} complaints from {maps.index[1]}."
+        )
+    return Result("H3", "Complaints became more spread out over time", verdict, tables, [fig])
 
 
-def h5_repeats(ctx: Context, windows: tuple[int, ...] = (7, 30, 90)) -> Result:
-    """H5: repeat complaints at the same address inflate counts and hotspots."""
+def s2_repeats(ctx: Context, windows: tuple[int, ...] = (7, 30, 90)) -> Result:
+    """S2 (supplementary): repeat complaints at the same address inflate counts and hotspots."""
     df = ctx.sightings[ctx.sightings["year"].isin(ctx.years)]
     rows = []
     for w in windows:
@@ -186,19 +217,24 @@ def h5_repeats(ctx: Context, windows: tuple[int, ...] = (7, 30, 90)) -> Result:
         f"SUPPORTED: {share30:.1%} of complaints repeat a complaint at the same address within "
         f"30 days; top 'hotspot' addresses shrink sharply when counted as episodes."
     )
-    return Result("H5", "Repeat complaints inflate counts", verdict,
-                  {"h5_sensitivity": sens.round(4), "h5_top_addresses": top}, [])
+    return Result("S2", "Repeat complaints inflate counts", verdict,
+                  {"s2_sensitivity": sens.round(4), "s2_top_addresses": top}, [])
 
 
-def h6_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",),
-                   per: int = 100_000, baseline_end: int = 2019) -> Result:
-    """H6: inspectors find rat activity more often in the years and boroughs with more complaints.
+def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",),
+                   per: int = 100_000, baseline_end: int = 2019,
+                   similar_ratio: float = 0.5) -> Result:
+    """H4: rodent inspections show the same rise as 311 complaints.
 
     The trend is tested on all years and on the years up to ``baseline_end``, because
     inspection volumes changed sharply after 2019 (fewer inspections in 2020-21).
+    Growth is compared in relative terms (slope as % of the series' median per year).
+    The rise counts as "the same" when the inspection share grows at least
+    ``similar_ratio`` times as fast as the complaint rate; a slower but real rise is
+    "partly supported".
     """
     if ctx.inspections is None:
-        raise ValueError("h6_inspections needs inspection data (data.inspections_csv in config).")
+        raise ValueError("h4_inspections needs inspection data (data.inspections_csv in config).")
     insp = ctx.inspections[ctx.inspections["year"].isin(ctx.years)]
     kinds = tuple(k.lower() for k in inspection_types)
 
@@ -222,6 +258,7 @@ def h6_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
             r = stats.trend_test(frame["year"], frame[col])
             trend_rows.append({"series": col, "years": period, "slope_per_year": r.slope,
                                "slope_low": r.slope_low, "slope_high": r.slope_high,
+                               "pct_per_year": r.slope / frame[col].median() * 100,
                                "kendall_tau": r.tau, "p_value": r.p_value})
     trends = pd.DataFrame(trend_rows)
     later = annual[annual["year"] > baseline_end]
@@ -254,7 +291,7 @@ def h6_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
     treatment_rows = int(insp.loc[insp["outcome"] == "treatment", "n"].sum())
 
     fig = plots.plot_index_comparison(
-        annual, ctx.out_dir / "figures" / "h6_inspections.png",
+        annual, ctx.out_dir / "figures" / "h4_inspections.png",
         {"complaints_per_100k": "311 complaints per 100k residents",
          "activity_pct": "Inspections finding rat activity (%)",
          "inspections": "Number of inspections"})
@@ -266,30 +303,38 @@ def h6_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
     first, last = frame.iloc[0], frame.iloc[-1]
     direction = ("rose" if act.slope_low > 0 else "fell" if act.slope_high < 0
                  else "showed no clear trend")
-    agrees = act.slope_low > 0 and comp.slope_low > 0
+    ratio = act.pct_per_year / comp.pct_per_year if comp.pct_per_year > 0 else float("nan")
+    if act.slope_low > 0 and comp.slope_low > 0 and ratio >= similar_ratio:
+        label = "SUPPORTED"
+    elif act.slope_low > 0 and comp.slope_low > 0:
+        label = "PARTLY SUPPORTED"
+    else:
+        label = "NOT SUPPORTED"
     jump = ""
     if len(breaks):
         above = [int(x) for x, a in zip(breaks["x"], breaks["above"]) if a]
-        jump = (f" After {baseline_end}, years above the earlier trend band: {above}, while the "
-                f"number of inspections fell to {int(later['inspections'].min()):,} in "
-                f"{int(later.loc[later['inspections'].idxmin(), 'year'])}.")
+        low = later.loc[later["inspections"].idxmin()]
+        jump = (f" After {baseline_end}, years above the earlier trend band: {above or 'none'}; "
+                f"the fewest inspections in those years was {int(low.inspections):,} "
+                f"({int(low.year)}), against {int(base['inspections'].iloc[-1]):,} in "
+                f"{int(base['year'].iloc[-1])}.")
     verdict = (
-        f"{'SUPPORTED' if agrees else 'NOT SUPPORTED'} ({period}): the share of "
-        f"{'/'.join(kinds)} inspections finding rat activity {direction} "
-        f"({first.activity_pct:.1f}% in {int(first.year)} to {last.activity_pct:.1f}% in "
-        f"{int(last.year)}; Theil-Sen {act.slope_per_year:+.2f} points/yr, 95% CI "
-        f"{act.slope_low:+.2f} to {act.slope_high:+.2f}), while complaints per 100k changed "
-        f"by {comp.slope_per_year:+.1f}/yr.{jump} Highest complaint rate: {by_borough.index[0]}; "
+        f"{label} ({period}): the share of {'/'.join(kinds)} inspections finding rat activity "
+        f"{direction} ({first.activity_pct:.1f}% in {int(first.year)} to {last.activity_pct:.1f}% "
+        f"in {int(last.year)}; Theil-Sen {act.slope_per_year:+.2f} points/yr, 95% CI "
+        f"{act.slope_low:+.2f} to {act.slope_high:+.2f}, about {act.pct_per_year:.1f}% a year), "
+        f"while complaints per 100k rose about {comp.pct_per_year:.1f}% a year "
+        f"({comp.slope_per_year:+.1f}/yr).{jump} Highest complaint rate: {by_borough.index[0]}; "
         f"highest activity share: {by_borough['activity_pct'].idxmax()} (rank agreement Kendall "
         f"tau {rank_tau:.2f}). The original's 'Failed' label covers "
         f"{labels.failed_share.iloc[0]:.0%} of rows, including {treatment_rows:,} treatment rows; "
         f"rat activity was found in {labels.failed_share.iloc[1]:.0%} of inspections."
     )
-    tables = {"h6_annual": annual.round(4), "h6_trends": trends.round(4),
-              "h6_by_borough": by_borough.round(4), "h6_original_labels": labels.round(4)}
+    tables = {"h4_annual": annual.round(4), "h4_trends": trends.round(4),
+              "h4_by_borough": by_borough.round(4), "h4_original_labels": labels.round(4)}
     if len(breaks):
-        tables["h6_breaks"] = breaks.round(4)
-    return Result("H6", "Inspections find more rats where and when complaints are higher",
+        tables["h4_breaks"] = breaks.round(4)
+    return Result("H4", "Rodent inspections show the same rise as 311 complaints",
                   verdict, tables, [fig])
 
 
@@ -297,14 +342,15 @@ def h6_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
 EXPERIMENTS: dict[str, Callable[..., Result]] = {
     "h1_per_capita": h1_per_capita,
     "h2_trend": h2_trend,
-    "h3_seasonality": h3_seasonality,
-    "h4_concentration": h4_concentration,
-    "h5_repeats": h5_repeats,
-    "h6_inspections": h6_inspections,
+    "h3_concentration": h3_concentration,
+    "h4_inspections": h4_inspections,
+    # Supplementary checks (not main hypotheses)
+    "s1_seasonality": s1_seasonality,
+    "s2_repeats": s2_repeats,
 }
 
 # Experiments that need the rodent inspection data.
-NEEDS_INSPECTIONS: set[str] = {"h6_inspections"}
+NEEDS_INSPECTIONS: set[str] = {"h4_inspections"}
 
 
 def run_experiment(name: str, ctx: Context, params: dict[str, Any] | None = None) -> Result:
@@ -312,7 +358,7 @@ def run_experiment(name: str, ctx: Context, params: dict[str, Any] | None = None
     if name not in EXPERIMENTS:
         raise KeyError(f"Unknown experiment {name!r}; choose from {sorted(EXPERIMENTS)}")
     params = dict(params or {})
-    for key in ("test_years", "windows", "inspection_types"):
+    for key in ("test_years", "windows", "inspection_types", "map_years"):
         if key in params:
             params[key] = tuple(params[key])
     return EXPERIMENTS[name](ctx, **params)

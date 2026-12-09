@@ -33,8 +33,9 @@ def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, inspec
             "h1_per_capita": {"per": 10000},
             "h2_trend": {"per": 100000, "repeat_window_days": 30,
                          "baseline_end": 2017, "test_years": [2018, 2019]},
-            "h4_concentration": {"unit": "Incident Zip", "top_fraction": 0.1},
-            "h6_inspections": {"inspection_types": ["initial"]},
+            "h3_concentration": {"unit": "Incident Zip", "top_fraction": 0.1,
+                                 "map_years": [2015, 2017, 2019]},
+            "h4_inspections": {"inspection_types": ["initial"], "baseline_end": 2017},
         },
     }
     cfg_path = tmp_path / "config.yaml"
@@ -53,7 +54,7 @@ def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, inspec
     client.execute()  # raises CellExecutionError if any cell fails
 
     out = tmp_path / "out"
-    for name in ["h1_per_capita", "h2_trends", "h4_concentration", "h6_annual"]:
+    for name in ["h1_per_capita", "h2_trends", "h3_concentration", "h4_annual"]:
         assert (out / "tables" / f"{name}.csv").exists()
     assert (out / "figures" / "h1_per_capita.png").exists()
-    assert (out / "figures" / "h6_inspections.png").exists()
+    assert (out / "figures" / "h4_inspections.png").exists()

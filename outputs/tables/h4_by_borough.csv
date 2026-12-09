@@ -1,0 +1,6 @@
+borough,rat_activity,passed,other_problem,inspections,rat_activity_rate,complaint_rate_per_10k,activity_pct,complaint_rank,activity_rank
+Manhattan,68807,445477,16794,531078,0.1296,25.6034,12.9561,1,3
+Brooklyn,68905,313104,37662,419671,0.1642,21.6842,16.4188,2,1
+Bronx,64817,349201,46278,460296,0.1408,20.7965,14.0816,3,2
+Staten Island,2053,17180,16053,35286,0.0582,13.6467,5.8182,4,5
+Queens,13717,79358,34330,127405,0.1077,10.097,10.7665,5,4

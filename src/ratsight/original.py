@@ -50,6 +50,32 @@ def original_monthly_average(df: pd.DataFrame) -> pd.Series:
     return (df["month"].value_counts() / 12).sort_index()
 
 
+def original_heatmap_layers(
+    df: pd.DataFrame, years: tuple[int, int, int] = (2010, 2016, 2022)
+) -> dict[str, list[int]]:
+    """Redo the three heat maps in Heat-Map.ipynb and return the points in each layer.
+
+    Cell 30 builds the "2016" layer from ``tten``, the 2010 rows, and cells 27 and 32
+    add both layers to the same folium map ``m``. So the published "2016" map shows
+    the 2010 complaints twice and no 2016 complaints. (On the published page the 2022
+    map is a separate map with one layer.) ``years`` gives the three map years; the
+    middle map reuses the first year's rows, as in the original.
+
+    >>> df = pd.DataFrame({"year": [2010, 2010, 2016, 2016, 2016, 2022],
+    ...                    "Latitude": [40.7] * 6, "Longitude": [-73.9] * 6})
+    >>> original_heatmap_layers(df)
+    {'2010': [2], '2016': [2, 2], '2022': [1]}
+    """
+    pts = df.dropna(subset=["Latitude", "Longitude"])
+    first, middle, last = years
+    tten = pts[pts["year"] == first]
+    layer_first = len(tten)
+    layer_middle = len(tten)  # cell 30: should have used the middle year's rows
+    return {str(first): [layer_first],
+            str(middle): [layer_first, layer_middle],  # same map object, layers stack
+            str(last): [int((pts["year"] == last).sum())]}
+
+
 def original_failure_share(insp: pd.DataFrame) -> float:
     """Redo the original's inspection pass/fail split.
 
