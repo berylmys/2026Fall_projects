@@ -1,6 +1,5 @@
-# Raw 311 data is committed on purpose (data/raw/Rat_Sightings.csv, ~95 MB, under GitHub's 100 MB limit).
-# Ignore other large or temporary downloads.
-data/raw/*_latest.csv
+# Raw data stays on your computer only. See data/README.md for how to get it.
+data/raw/
 *.part
 
 # Python

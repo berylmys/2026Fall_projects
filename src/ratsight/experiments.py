@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
+from scipy.stats import kendalltau
 
 from ratsight import metrics, original, plots, stats
 from ratsight.load import BOROUGHS, population_by_year
@@ -23,6 +24,7 @@ class Context:
     out_dir: Path
     seed: int = 0
     n_boot: int = 1000
+    inspections: pd.DataFrame | None = None
 
     @property
     def population(self) -> pd.DataFrame:
@@ -188,6 +190,109 @@ def h5_repeats(ctx: Context, windows: tuple[int, ...] = (7, 30, 90)) -> Result:
                   {"h5_sensitivity": sens.round(4), "h5_top_addresses": top}, [])
 
 
+def h6_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",),
+                   per: int = 100_000, baseline_end: int = 2019) -> Result:
+    """H6: inspectors find rat activity more often in the years and boroughs with more complaints.
+
+    The trend is tested on all years and on the years up to ``baseline_end``, because
+    inspection volumes changed sharply after 2019 (fewer inspections in 2020-21).
+    """
+    if ctx.inspections is None:
+        raise ValueError("h6_inspections needs inspection data (data.inspections_csv in config).")
+    insp = ctx.inspections[ctx.inspections["year"].isin(ctx.years)]
+    kinds = tuple(k.lower() for k in inspection_types)
+
+    # Year by year: complaint rate next to the share of inspections that found rats.
+    complaints = ctx.sightings[ctx.sightings["year"].isin(ctx.years)].groupby("year").size()
+    city_pop = ctx.population.groupby("year")["population"].sum()
+    annual = metrics.inspection_outcomes(insp, ["year"], kinds).merge(
+        pd.DataFrame({"complaints_per_100k": complaints / city_pop * per}).reset_index(),
+        on="year", how="inner")
+    if len(annual) < 3:
+        raise ValueError("Need at least 3 years with both complaints and inspections.")
+    annual["activity_pct"] = annual["rat_activity_rate"] * 100
+
+    trend_rows = []
+    base = annual[annual["year"] <= baseline_end]
+    periods = [("all years", annual)]
+    if 3 <= len(base) < len(annual):
+        periods.append((f"to {baseline_end}", base))
+    for period, frame in periods:
+        for col in ["complaints_per_100k", "inspections", "activity_pct"]:
+            r = stats.trend_test(frame["year"], frame[col])
+            trend_rows.append({"series": col, "years": period, "slope_per_year": r.slope,
+                               "slope_low": r.slope_low, "slope_high": r.slope_high,
+                               "kendall_tau": r.tau, "p_value": r.p_value})
+    trends = pd.DataFrame(trend_rows)
+    later = annual[annual["year"] > baseline_end]
+    breaks = pd.DataFrame(stats.exceeds_baseline(
+        base["year"], base["activity_pct"], later["year"], later["activity_pct"])
+        if len(periods) > 1 and len(later) else [])
+
+    # Borough comparison over the same years.
+    by_borough = (metrics.inspection_outcomes(insp[insp["borough"].notna()], ["borough"], kinds)
+                  .set_index("borough").reindex(BOROUGHS))
+    by_borough["complaint_rate_per_10k"] = metrics.corrected_borough_rates(
+        ctx.sightings, ctx.population, ctx.years, 10_000)
+    by_borough["activity_pct"] = by_borough["rat_activity_rate"] * 100
+    by_borough["complaint_rank"] = by_borough["complaint_rate_per_10k"].rank(
+        ascending=False).astype(int)
+    by_borough["activity_rank"] = by_borough["activity_pct"].rank(ascending=False).astype(int)
+    by_borough = by_borough.sort_values("complaint_rank")
+    rank_tau = float(kendalltau(by_borough["complaint_rank"], by_borough["activity_rank"])[0])
+
+    # Critique B7: the original called every non-"Passed" row a failure.
+    checks = insp[insp["kind"].isin(("initial", "compliance"))]
+    labels = pd.DataFrame([
+        {"method": "original: every non-Passed row is 'Failed'",
+         "rows": int(insp["n"].sum()), "failed_share": original.original_failure_share(insp)},
+        {"method": "corrected: rat activity, initial + compliance only",
+         "rows": int(checks["n"].sum()),
+         "failed_share": float(checks.loc[checks["outcome"] == "rat_activity", "n"].sum()
+                               / checks["n"].sum())},
+    ])
+    treatment_rows = int(insp.loc[insp["outcome"] == "treatment", "n"].sum())
+
+    fig = plots.plot_index_comparison(
+        annual, ctx.out_dir / "figures" / "h6_inspections.png",
+        {"complaints_per_100k": "311 complaints per 100k residents",
+         "activity_pct": "Inspections finding rat activity (%)",
+         "inspections": "Number of inspections"})
+
+    t = trends.set_index(["series", "years"])
+    period = periods[-1][0]
+    act, comp = t.loc[("activity_pct", period)], t.loc[("complaints_per_100k", period)]
+    frame = periods[-1][1]
+    first, last = frame.iloc[0], frame.iloc[-1]
+    direction = ("rose" if act.slope_low > 0 else "fell" if act.slope_high < 0
+                 else "showed no clear trend")
+    agrees = act.slope_low > 0 and comp.slope_low > 0
+    jump = ""
+    if len(breaks):
+        above = [int(x) for x, a in zip(breaks["x"], breaks["above"]) if a]
+        jump = (f" After {baseline_end}, years above the earlier trend band: {above}, while the "
+                f"number of inspections fell to {int(later['inspections'].min()):,} in "
+                f"{int(later.loc[later['inspections'].idxmin(), 'year'])}.")
+    verdict = (
+        f"{'SUPPORTED' if agrees else 'NOT SUPPORTED'} ({period}): the share of "
+        f"{'/'.join(kinds)} inspections finding rat activity {direction} "
+        f"({first.activity_pct:.1f}% in {int(first.year)} to {last.activity_pct:.1f}% in "
+        f"{int(last.year)}; Theil-Sen {act.slope_per_year:+.2f} points/yr, 95% CI "
+        f"{act.slope_low:+.2f} to {act.slope_high:+.2f}), while complaints per 100k changed "
+        f"by {comp.slope_per_year:+.1f}/yr.{jump} Highest complaint rate: {by_borough.index[0]}; "
+        f"highest activity share: {by_borough['activity_pct'].idxmax()} (rank agreement Kendall "
+        f"tau {rank_tau:.2f}). The original's 'Failed' label covers "
+        f"{labels.failed_share.iloc[0]:.0%} of rows, including {treatment_rows:,} treatment rows; "
+        f"rat activity was found in {labels.failed_share.iloc[1]:.0%} of inspections."
+    )
+    tables = {"h6_annual": annual.round(4), "h6_trends": trends.round(4),
+              "h6_by_borough": by_borough.round(4), "h6_original_labels": labels.round(4)}
+    if len(breaks):
+        tables["h6_breaks"] = breaks.round(4)
+    return Result("H6", "Inspections find more rats where and when complaints are higher",
+                  verdict, tables, [fig])
+
+
 # These names match the keys in config.yaml.
 EXPERIMENTS: dict[str, Callable[..., Result]] = {
     "h1_per_capita": h1_per_capita,
@@ -195,7 +300,11 @@ EXPERIMENTS: dict[str, Callable[..., Result]] = {
     "h3_seasonality": h3_seasonality,
     "h4_concentration": h4_concentration,
     "h5_repeats": h5_repeats,
+    "h6_inspections": h6_inspections,
 }
+
+# Experiments that need the rodent inspection data.
+NEEDS_INSPECTIONS: set[str] = {"h6_inspections"}
 
 
 def run_experiment(name: str, ctx: Context, params: dict[str, Any] | None = None) -> Result:
@@ -203,7 +312,7 @@ def run_experiment(name: str, ctx: Context, params: dict[str, Any] | None = None
     if name not in EXPERIMENTS:
         raise KeyError(f"Unknown experiment {name!r}; choose from {sorted(EXPERIMENTS)}")
     params = dict(params or {})
-    for key in ("test_years", "windows"):
+    for key in ("test_years", "windows", "inspection_types"):
         if key in params:
             params[key] = tuple(params[key])
     return EXPERIMENTS[name](ctx, **params)

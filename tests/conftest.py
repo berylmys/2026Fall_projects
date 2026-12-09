@@ -69,3 +69,43 @@ def csv_path(tmp_path: Path, raw_df: pd.DataFrame) -> Path:
 def population_path() -> Path:
     """Load the census counts included with the project."""
     return ROOT / "data" / "population_boroughs.csv"
+
+
+def make_inspection_summary(years: list[int], start_rate: float = 0.10,
+                            step: float = 0.02) -> pd.DataFrame:
+    """Make an inspection summary in the format of scripts/download_inspections.py.
+
+    The share of initial inspections finding rat activity rises by ``step`` each
+    year, so the expected trend is known. Every year also has baiting and
+    monitoring rows, which must not count as inspection outcomes.
+    """
+    rows = []
+    for i, year in enumerate(years):
+        for b_idx, borough in enumerate(BOROUGHS):
+            total = 100
+            # Manhattan gets the highest activity share, Queens the lowest.
+            bonus = {"Manhattan": 0.10, "Queens": -0.05}.get(borough, 0.0)
+            active = round(total * (start_rate + step * i + bonus))
+            rows += [
+                {"year": year, "borough": borough.upper(), "zip_code": f"{10001 + b_idx}",
+                 "inspection_type": "Initial", "result": "Failed for Rat Activity", "n": active},
+                {"year": year, "borough": borough.upper(), "zip_code": f"{10001 + b_idx}",
+                 "inspection_type": "Initial", "result": "Passed", "n": total - active - 5},
+                {"year": year, "borough": borough.upper(), "zip_code": f"{10001 + b_idx}",
+                 "inspection_type": "Initial", "result": "Failed for Other Reason", "n": 5},
+                {"year": year, "borough": borough.upper(), "zip_code": f"{10001 + b_idx}",
+                 "inspection_type": "Compliance", "result": "Passed", "n": 20},
+                {"year": year, "borough": borough.upper(), "zip_code": f"{10001 + b_idx}",
+                 "inspection_type": "Treatments", "result": "Bait applied", "n": 40},
+                {"year": year, "borough": borough.upper(), "zip_code": f"{10001 + b_idx}",
+                 "inspection_type": "Treatments", "result": "Monitoring visit", "n": 10},
+            ]
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def inspections_path(tmp_path: Path) -> Path:
+    """Save a fake inspection summary covering the same years as raw_df."""
+    path = tmp_path / "inspections.csv"
+    make_inspection_summary([2015, 2016, 2017, 2018, 2019, 2020]).to_csv(path, index=False)
+    return path

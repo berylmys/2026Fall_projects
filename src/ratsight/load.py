@@ -1,6 +1,7 @@
-"""Load and clean NYC 311 rat sightings and borough census data.
+"""Load and clean NYC 311 rat sightings, rodent inspections and borough census data.
 
-Read only the columns we use from NYC Open Data (dataset 3q43-55fe).
+Read only the columns we use from NYC Open Data (311 dataset 3q43-55fe and the
+DOHMH Rodent Inspection summary made by scripts/download_inspections.py).
 """
 
 from __future__ import annotations
@@ -179,3 +180,89 @@ def same_records(path_a: str | Path, path_b: str | Path, key: str = "Unique Key"
     keys_a = pd.read_csv(path_a, usecols=[key])[key]
     keys_b = pd.read_csv(path_b, usecols=[key])[key]
     return set(keys_a) == set(keys_b) and len(keys_a) == len(keys_b)
+
+
+# Inspection types whose result says what the inspector found at the property.
+# "Treatments" (baiting, monitoring), "Clean Ups" and "Stoppage" rows record
+# treatment work, not an inspection outcome.
+OUTCOME_TYPES: tuple[str, ...] = ("initial", "compliance")
+
+# Columns in the summary CSV written by scripts/download_inspections.py.
+INSPECTION_COLUMNS: list[str] = ["year", "borough", "zip_code", "inspection_type",
+                                 "result", "n"]
+
+
+def classify_inspection(inspection_type: object, result: object) -> str:
+    """Put one inspection row into an outcome group.
+
+    Returns ``"rat_activity"``, ``"passed"`` or ``"other_problem"`` for initial and
+    compliance inspections, and ``"treatment"`` for baiting, monitoring, clean-ups
+    and stoppages. The original analysis counted every non-"Passed" row as
+    "Failed", including treatment visits (critique B7).
+
+    Any result that mentions rat activity counts as rat activity, including
+    "Failed for Rat Activity and Other Reason".
+
+    >>> classify_inspection("Initial", "Failed for Rat Activity")
+    'rat_activity'
+    >>> classify_inspection("Compliance", "Failed for Rat Activity and Other Reason")
+    'rat_activity'
+    >>> classify_inspection("COMPLIANCE", "Passed")
+    'passed'
+    >>> classify_inspection("Initial", "Failed for Other Reason")
+    'other_problem'
+    >>> classify_inspection("Treatments", "Bait applied")
+    'treatment'
+    >>> classify_inspection("Treatments", "Monitoring visit")
+    'treatment'
+    >>> classify_inspection("Clean Ups", "Cleanup done")
+    'treatment'
+    """
+    kind = str(inspection_type).strip().lower()
+    if kind not in OUTCOME_TYPES:
+        return "treatment"
+    outcome = str(result).strip().lower()
+    if "rat activity" in outcome:
+        return "rat_activity"
+    if outcome == "passed":
+        return "passed"
+    return "other_problem"
+
+
+def clean_inspections(raw: pd.DataFrame) -> pd.DataFrame:
+    """Clean the inspection summary and add ``kind`` and ``outcome`` columns.
+
+    >>> raw = pd.DataFrame({
+    ...     "year": [2015, 2015, 2015, None],
+    ...     "borough": ["Manhattan", "STATEN ISLAND", "Bronx", "Bronx"],
+    ...     "zip_code": ["10001", "10301.0", None, "10451"],
+    ...     "inspection_type": ["Initial", "Treatments", "Compliance", "Initial"],
+    ...     "result": ["Failed for Rat Activity", "Bait applied", "Passed", "Passed"],
+    ...     "n": [5, 7, 2, 1]})
+    >>> out = clean_inspections(raw)
+    >>> out["borough"].tolist(), out["zip_code"].isna().tolist()
+    (['Manhattan', 'Staten Island', 'Bronx'], [False, False, True])
+    >>> out["zip_code"].tolist()[:2], out["outcome"].tolist()
+    (['10001', '10301'], ['rat_activity', 'treatment', 'passed'])
+    """
+    df = raw[INSPECTION_COLUMNS].copy()
+    df = df.dropna(subset=["year"])
+    df["year"] = df["year"].astype(int)
+    df["n"] = df["n"].astype(int)
+    df["borough"] = df["borough"].map(normalize_borough)
+    df["zip_code"] = df["zip_code"].map(normalize_zip)
+    df["kind"] = df["inspection_type"].astype(str).str.strip().str.lower()
+    df["outcome"] = [classify_inspection(t, r)
+                     for t, r in zip(df["inspection_type"], df["result"])]
+    return df.reset_index(drop=True)
+
+
+def load_inspections(path: str | Path) -> pd.DataFrame:
+    """Read the inspection summary CSV and clean it."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found. Run `python scripts/download_inspections.py` first."
+        )
+    raw = pd.read_csv(path, dtype={"zip_code": "string"})
+    return clean_inspections(raw)

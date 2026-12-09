@@ -57,3 +57,16 @@ def test_same_records_and_hash(tmp_path, raw_df):
     assert load.same_records(a, b)
     assert not load.same_records(a, c)
     assert load.file_sha256(a) != load.file_sha256(b)  # same records in a different order
+
+
+def test_load_inspections(inspections_path):
+    insp = load.load_inspections(inspections_path)
+    assert set(insp["borough"]) == set(load.BOROUGHS)
+    assert set(insp["outcome"]) == {"rat_activity", "passed", "other_problem", "treatment"}
+    # Baiting and monitoring rows are treatment, not inspection outcomes.
+    assert (insp.loc[insp["kind"] == "treatments", "outcome"] == "treatment").all()
+
+
+def test_load_inspections_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="download_inspections"):
+        load.load_inspections(tmp_path / "nope.csv")

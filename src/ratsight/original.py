@@ -48,3 +48,18 @@ def original_monthly_average(df: pd.DataFrame) -> pd.Series:
     January through June had one extra year of data.
     """
     return (df["month"].value_counts() / 12).sort_index()
+
+
+def original_failure_share(insp: pd.DataFrame) -> float:
+    """Redo the original's inspection pass/fail split.
+
+    The original labelled every result other than "Passed" as "Failed", so baiting,
+    monitoring visits and clean-ups all counted as failed inspections (critique B7).
+
+    >>> insp = pd.DataFrame({"result": ["Passed", "Failed for Rat Activity", "Bait applied",
+    ...                                 "Monitoring visit"], "n": [5, 2, 2, 1]})
+    >>> original_failure_share(insp)
+    0.5
+    """
+    failed = insp["result"].astype(str).str.strip().str.lower() != "passed"
+    return float(insp.loc[failed, "n"].sum() / insp["n"].sum())

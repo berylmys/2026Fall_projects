@@ -30,14 +30,20 @@ Each issue below was checked against the original files.
 | B4 | **Repeat complaints are counted as separate events.** One address (2131 Wallace Ave) has 308 complaints. | Inflates "hotspot" lists and trends. | Group complaints at the same address within N days into episodes; sensitivity at 7/30/90 days (H5). |
 | B5 | **"Unspecified" community boards ranked as places.** "Unspecified BROOKLYN" is #1 in the community-board ranking. | Missing data presented as a finding. | Treated as missing (13% of records). |
 | B6 | **Health claims (bites, leptospirosis, deaths) are not supported by any data in the repo.** | Conclusions go beyond the evidence. | Out of scope for the data; flagged. Possible extension with NYC DOHMH leptospirosis reports. |
-| B7 | **Inspections compared to complaints with raw counts**, and every non-"Passed" result (incl. "Bait applied", "Monitoring visit") is labelled "Failed". | Mislabels routine follow-ups as failures. | Planned for the final stage (see README roadmap). |
+| B7 | **Inspections compared to complaints with raw counts**, and every non-"Passed" result (incl. "Bait applied", "Monitoring visit") is labelled "Failed". | Mislabels routine follow-ups as failures. | Inspection results are separated from baiting, monitoring and clean-up visits (`load.classify_inspection`); `original.original_failure_share` reproduces the original label for comparison. The share of initial inspections finding rat activity is compared with the complaint rate by year and borough (H6). |
 
 ## C. Data provenance and reproducibility
 
 | # | Issue | Evidence |
 |---|---|---|
 | C1 | **"Rats Heat Map" is presented as a third data source, but it is the same data.** | `Rat_Sightings.csv` and `Rats__Heat_Map.csv` have the same 220,517 `Unique Key`s (checked by `load.same_records`; also reported in `outputs/summary.md`). Two 95 MB copies are committed to the repo. |
-| C2 | **Inspection data are not in the repo** (`Rodent_Inspection.csv`), so that notebook cannot be re-run. | File referenced in `Rodents inspections…ipynb` cell 3 but absent. |
+| C2 | **Inspection data are not in the repo** (`Rodent_Inspection.csv`), so that notebook cannot be re-run. | File referenced in `Rodents inspections…ipynb` cell 3 but absent. This project adds `scripts/download_inspections.py`, which saves a small committed summary (`data/raw/Rodent_Inspection_summary.csv`). |
 | C3 | **Windows-only paths** (`"NYC Open Databases\Rat_Sightings.csv"`). | Fails on macOS/Linux. |
 | C4 | **Hard-coded numbers** copied from earlier outputs (e.g. cell 35 types the borough totals by hand). | Re-running on new data silently keeps old numbers. |
 | C5 | **No functions, tests, docstrings or requirements file**; notebooks depend on hidden state (cell 29 uses `df_borough` before it is defined in cell 35). | Not reproducible top-to-bottom. |
+
+## Monthly averages (H3)
+
+The original notebook divided each calendar month's total by 12. The snapshot spans 13 full years plus January through June 2023, so the first six months each appear 14 times and the last six each appear 13 times. I recalculated each month's average using the same 13 full years, 2010–2022.
+
+The original method overstates the corrected averages by about 22% for January through June and 8% for July through December. Summer is still the busiest season, with the peak moving from June to July. The [monthly profile plot](../outputs/figures/h3_monthly.png) shows both sets of averages.

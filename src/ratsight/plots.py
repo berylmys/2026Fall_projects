@@ -104,3 +104,18 @@ def plot_concentration(conc: pd.DataFrame, path: Path) -> Path:
     _style(ax, "H4  Spatial concentration of complaints (higher = more concentrated)",
            "Gini")
     return _save(fig, path)
+
+
+def plot_index_comparison(annual: pd.DataFrame, path: Path, series: dict[str, str]) -> Path:
+    """Several annual series on one chart, each scaled so its first year = 100."""
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for i, (col, label) in enumerate(series.items()):
+        base = annual[col].iloc[0]
+        ax.plot(annual["year"], annual[col] / base * 100, color=SERIES[i % len(SERIES)],
+                linewidth=2, marker="o", markersize=5, label=label)
+    ax.axhline(100, color=MUTED, linewidth=0.8, linestyle=":")
+    ax.legend(frameon=False, labelcolor=TEXT, fontsize=8, loc="upper left")
+    first = int(annual["year"].iloc[0])
+    _style(ax, f"H6  311 complaints vs. rodent inspections ({first} = 100)",
+           f"index ({first} = 100)")
+    return _save(fig, path)

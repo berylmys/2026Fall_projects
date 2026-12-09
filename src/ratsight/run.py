@@ -12,8 +12,8 @@ from typing import Any
 import yaml
 
 from ratsight import metrics
-from ratsight.experiments import Context, Result, run_experiment
-from ratsight.load import load_population, load_sightings, same_records
+from ratsight.experiments import NEEDS_INSPECTIONS, Context, Result, run_experiment
+from ratsight.load import load_inspections, load_population, load_sightings, same_records
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
@@ -21,7 +21,7 @@ def load_config(path: str | Path) -> dict[str, Any]:
     path = Path(path)
     cfg = yaml.safe_load(path.read_text())
     base = path.parent
-    for key in ("sightings_csv", "population_csv", "duplicate_check_csv"):
+    for key in ("sightings_csv", "population_csv", "duplicate_check_csv", "inspections_csv"):
         if cfg.get("data", {}).get(key):
             cfg["data"][key] = str((base / cfg["data"][key]).resolve())
     cfg["output_dir"] = str((base / cfg.get("output_dir", "outputs")).resolve())
@@ -70,9 +70,16 @@ def main(argv: list[str] | None = None) -> list[Result]:
     if data.get("duplicate_check_csv") and Path(data["duplicate_check_csv"]).exists():
         same = same_records(data["sightings_csv"], data["duplicate_check_csv"])
         notes.append(f"'Rats Heat Map' export has identical records to 'Rat Sightings': {same}")
+    if data.get("inspections_csv") and Path(data["inspections_csv"]).exists():
+        ctx.inspections = load_inspections(data["inspections_csv"])
+        notes.append(f"Rodent inspection rows (summary counts): {int(ctx.inspections['n'].sum()):,}")
 
     results = []
     for name, params in cfg["experiments"].items():
+        if name in NEEDS_INSPECTIONS and ctx.inspections is None:
+            print(f"[skip] {name}: no inspection data (run scripts/download_inspections.py)")
+            notes.append(f"Skipped {name}: inspection data not found")
+            continue
         result = run_experiment(name, ctx, params)
         write_result(result, out_dir)
         print(f"[{result.key}] {result.verdict}")

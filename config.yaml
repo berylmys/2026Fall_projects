@@ -5,6 +5,8 @@ data:
   population_csv: data/population_boroughs.csv
   # Optional file for checking whether both exports have the same records
   duplicate_check_csv: data/raw/Rats__Heat_Map.csv
+  # DOHMH rodent inspection counts (made by scripts/download_inspections.py)
+  inspections_csv: data/raw/Rodent_Inspection_summary.csv
 
 output_dir: outputs
 years: complete        # Use full years or list them, e.g. [2012, 2013, 2014]
@@ -25,3 +27,7 @@ experiments:
     top_fraction: 0.1
   h5_repeats:
     windows: [7, 30, 90]
+  h6_inspections:
+    inspection_types: [initial]   # initial = complaint-driven or proactive first visits
+    per: 100000
+    baseline_end: 2019            # also test the trend up to this year (inspections fell in 2020-21)

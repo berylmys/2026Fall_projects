@@ -20,9 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "report.ipynb"
 
 
-def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, monkeypatch):
+def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, inspections_path,
+                                     monkeypatch):
     cfg = {
-        "data": {"sightings_csv": str(csv_path), "population_csv": str(population_path)},
+        "data": {"sightings_csv": str(csv_path), "population_csv": str(population_path),
+                 "inspections_csv": str(inspections_path)},
         "output_dir": "out",
         "years": "complete",
         "seed": 1,
@@ -31,9 +33,8 @@ def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, monkey
             "h1_per_capita": {"per": 10000},
             "h2_trend": {"per": 100000, "repeat_window_days": 30,
                          "baseline_end": 2017, "test_years": [2018, 2019]},
-            "h3_seasonality": {},
             "h4_concentration": {"unit": "Incident Zip", "top_fraction": 0.1},
-            "h5_repeats": {"windows": [7, 30]},
+            "h6_inspections": {"inspection_types": ["initial"]},
         },
     }
     cfg_path = tmp_path / "config.yaml"
@@ -52,7 +53,7 @@ def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, monkey
     client.execute()  # raises CellExecutionError if any cell fails
 
     out = tmp_path / "out"
-    for name in ["h1_per_capita", "h2_trends", "h3_monthly", "h4_concentration",
-                 "h5_sensitivity"]:
+    for name in ["h1_per_capita", "h2_trends", "h4_concentration", "h6_annual"]:
         assert (out / "tables" / f"{name}.csv").exists()
     assert (out / "figures" / "h1_per_capita.png").exists()
+    assert (out / "figures" / "h6_inspections.png").exists()

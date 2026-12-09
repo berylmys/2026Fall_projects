@@ -1,4 +1,4 @@
-"""Calculate complaint rates, repeat counts, and concentration."""
+"""Calculate complaint rates, repeat counts, concentration and inspection outcomes."""
 
 from __future__ import annotations
 
@@ -152,3 +152,31 @@ def concentration_by_year(
         for year, row in table.iterrows()
     ]
     return pd.DataFrame(rows)
+
+
+def inspection_outcomes(
+    insp: pd.DataFrame, by: list[str], kinds: tuple[str, ...] = ("initial",)
+) -> pd.DataFrame:
+    """Count inspection outcomes and the share that found rat activity.
+
+    Only rows whose ``kind`` is in ``kinds`` are used. ``rat_activity_rate`` is the
+    share of those inspections where the inspector found active rat signs.
+
+    >>> insp = pd.DataFrame({
+    ...     "year": [2015, 2015, 2015, 2016],
+    ...     "kind": ["initial", "initial", "bait", "initial"],
+    ...     "outcome": ["rat_activity", "passed", "treatment", "rat_activity"],
+    ...     "n": [3, 1, 10, 2]})
+    >>> out = inspection_outcomes(insp, by=["year"])
+    >>> out["inspections"].tolist(), out["rat_activity"].tolist(), out["rat_activity_rate"].tolist()
+    ([4, 2], [3, 2], [0.75, 1.0])
+    """
+    sub = insp[insp["kind"].isin(kinds)]
+    table = (sub.pivot_table(index=by, columns="outcome", values="n", aggfunc="sum",
+                             fill_value=0)
+             .reindex(columns=["rat_activity", "passed", "other_problem"], fill_value=0))
+    table.columns.name = None
+    table = table.astype(int)
+    table["inspections"] = table[["rat_activity", "passed", "other_problem"]].sum(axis=1)
+    table["rat_activity_rate"] = table["rat_activity"] / table["inspections"]
+    return table.reset_index()
