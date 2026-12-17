@@ -445,26 +445,20 @@ def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
 def s3_sites(ctx: Context, base_years: tuple[int, ...] = (2015, 2016, 2017, 2018, 2019),
              new_years: tuple[int, ...] = (2020, 2021, 2022),
              first_year: int = 2012, early_years: tuple[int, ...] = (2012, 2013)) -> Result:
-    """S3 (supplementary): did inspectors find more rats after 2019 because more inspections
-    went to lots with a rat record?
+    """Check how the mix of initial inspections changed after 2019.
 
-    A lot has a rat record when an inspection found rats there in the two years before.
-    The rise in the share of initial inspections finding rat activity, from the pooled
-    ``base_years`` to each of ``new_years``, is split into the part that comes from more
-    inspections at lots with a record (``mix``) and the part that comes from finding rats
-    more often within each group of lots (``within``); see
-    :func:`ratsight.sites.decompose_change`.
+    A lot has a recent record if inspectors found rat activity there in the past
+    two years. Compare each year in ``new_years`` with the pooled ``base_years``.
+    The table shows the change tied to where visits took place and the change
+    tied to detection rates within each group.
 
-    ``first_year`` is the first year shown in the tables. The inspection data start in
-    2010, so a full two-year look-back exists from 2012. ``early_years`` are used for a
-    second question (table ``s3_before_2020``): the same split for the smaller rise up to
-    the last base year, which H4 relies on.
+    Start at ``first_year`` so each visit has two years of history. Use
+    ``early_years`` for a second comparison with the last baseline year.
 
-    The label is "supported" if the mix is more than half of the rise in every new year,
-    "partly supported" if it adds to the rise in some year, and "not supported" otherwise.
-
-    The split describes the data; it does not say why inspectors went where they did. Other
-    differences between sites are not measured and end up in ``within``.
+    The label is "supported" when the mix makes up more than half the increase
+    in every new year, and "partly supported" when it contributes in any year.
+    These comparisons describe the visits. The reasons for choosing sites are
+    outside what the records tell us.
     """
     if ctx.inspection_sites is None:
         raise ValueError("s3_sites needs data.inspection_sites_csv in the config.")
@@ -490,6 +484,7 @@ def s3_sites(ctx: Context, base_years: tuple[int, ...] = (2015, 2016, 2017, 2018
     without = record[~record["rat_record"]].set_index("year")
 
     def move(frame: pd.DataFrame, column: str) -> str:
+        """Show the first and last percentages for the comparison."""
         return f"{frame.loc[last_base, column]:.0f}% to {frame.loc[first_new, column]:.0f}%"
 
     shares = ", ".join(f"{r.mix:.1f} of {r.change:.1f} points in {int(r.year)}"

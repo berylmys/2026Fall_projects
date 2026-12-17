@@ -15,19 +15,20 @@ Changes made after the peer review of December 2026. All results come from
 
 Tests: 19 new tests in `tests/test_revisions.py` and `stats.py` doctests plus 2 tests and a doctest for `per_capita_rates` (85 in total, all passing).
 
-## Follow-up question: did the 2020 jump come from prioritizing sites with rats?
+## Follow-up question: did the mix of inspected sites change in 2020?
 
 The notebook said the jump in H4 after 2019 may come from inspecting more urgent sites, but
 did not test it. New supplementary check S3 downloads the inspections with their tax lot and
 checks whether rats had been found at the same lot in the two years before.
 
-- **2020: partly.** Lots with a rat record rose from 22% of initial inspections in 2019 to 29%.
-  This accounts for 2.7 of the 7.5-point rise over 2015–2019 (36%).
+- **2020.** Lots with a recent rat record made up 22% of initial inspections in 2019 and 29% in 2020.
+  The number of inspections at those lots fell from about 38,700 to 16,400. The change in
+  the mix accounts for 2.7 of the 7.5-point rise over the pooled 2015–2019 baseline (36%).
 - **2021 and 2022: a small part.** It accounts for 2.5 of 16.4 points and 1.7 of 10.9 (15% each).
 - **The rest** is rats found more often both at lots with a record and at other lots. That may
   be more rats, or other changes in which sites were inspected that S3 does not measure.
 - **Effect on H4.** The verdict is unchanged, but 2.3 of the 2.6-point rise from 2012–13 to 2019
-  goes with more inspections at lots with a rat record, so the evidence from inspections is
+  goes with a larger share of visits to lots with a recent rat record, so the evidence from inspections is
   weaker than it looks. More rats also lead to more lots with a record, so this is not proof
   that the rise is only about where inspectors went.
 

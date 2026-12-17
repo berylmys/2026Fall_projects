@@ -46,7 +46,7 @@ def found_before(bbl: pd.Series, date: pd.Series, active: pd.Series,
     known = df[df["bbl"].notna()]
     per_day = (known.groupby(["bbl", "day"], as_index=False)["active"].max()
                .sort_values(["bbl", "day"]))
-    # Last day rats were found at the lot, up to the visit before this one.
+    # Carry the last positive date forward, then shift so today's result stays out.
     last = per_day["day"].where(per_day["active"]).groupby(per_day["bbl"]).ffill()
     last = last.groupby(per_day["bbl"]).shift()
     per_day["found"] = (per_day["day"] - last) <= pd.Timedelta(days=window_days)
@@ -57,10 +57,10 @@ def found_before(bbl: pd.Series, date: pd.Series, active: pd.Series,
 
 
 def summarize_sites(inspections: pd.DataFrame, window_days: int = 730) -> pd.DataFrame:
-    """Count initial inspections by year, rat record of the lot and outcome.
+    """Count initial visits by year, recent rat history, and inspection result.
 
     ``rat_record`` is true when rats were found at the same lot in the ``window_days``
-    before. Compliance inspections are used for the record but not counted.
+    before. Use earlier compliance visits to find rat history. Count only initial visits.
     """
     df = inspections.copy()
     df["date"] = pd.to_datetime(df["inspection_date"])
@@ -103,9 +103,9 @@ def decompose_change(sites: pd.DataFrame, base_years: list[int], year: int,
                      by: str = "rat_record") -> dict[str, float]:
     """Split a change in the activity share into site mix and change within groups.
 
-    Kitagawa decomposition: ``mix`` is the change in each group's share of inspections
-    times its average activity share, and ``within`` is the change in each group's
-    activity share times its average share of inspections. They add up to the change
+    The Kitagawa method gives two numbers. For ``mix``, multiply each group's change
+    in share of visits by its average detection rate. For ``within``, multiply the
+    change in detection rate by the group's average share of visits. They add up to the change
     (in percentage points) from the base years, pooled, to ``year``. A group found in
     only one of the periods uses its activity share from that period in both.
 
