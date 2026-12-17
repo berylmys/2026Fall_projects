@@ -1,48 +1,18 @@
-"""Describe which sites were inspected: land use, earlier visits and block sweeps.
+"""Find which inspections went to lots where rats had already been found.
 
-Rodent inspection records have no site type. These functions add it from the tax lot
-(BBL: borough, block, lot) through PLUTO, the city's land-use file, and use the lot and
-date to see whether the same site was inspected before.
+The inspection records identify each property by its tax lot (BBL: borough, block, lot).
+The lot and the date show whether an earlier inspection of the same lot found rats.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from ratsight.load import BOROUGHS, classify_inspection
+from ratsight.load import classify_inspection
 
-# PLUTO LandUse codes, joined into groups that are large enough to compare.
-LAND_USE: dict[str, str] = {
-    "01": "1-2 family homes",
-    "02": "Apartment buildings",
-    "03": "Apartment buildings",
-    "04": "Mixed residential and commercial",
-    "05": "Commercial and office",
-    "06": "Industrial, transport and utility",
-    "07": "Industrial, transport and utility",
-    "08": "Public facilities and institutions",
-    "09": "Open space and recreation",
-    "10": "Parking",
-    "11": "Vacant land",
-}
-NOT_MATCHED = "Not in PLUTO"
-NO_LAND_USE = "Land use missing"
-
-SITE_COLUMNS: list[str] = ["year", "borough", "land_use", "history", "block_lots",
-                           "outcome", "n"]
-
-# Ways to group sites when asking how much of a change comes from the mix of sites.
-SITE_FACTORS: dict[str, list[str]] = {
-    "land use": ["land_use"],
-    "earlier visits": ["history"],
-    "lots inspected on the block": ["block_lots"],
-    "all three and borough": ["land_use", "history", "block_lots", "borough"],
-}
-
-HISTORY: list[str] = ["rats found before", "inspected, no rats found", "not inspected"]
+SITE_COLUMNS: list[str] = ["year", "rat_record", "outcome", "n"]
 
 
 def make_bbl(boro: pd.Series, block: pd.Series, lot: pd.Series) -> pd.Series:
@@ -58,108 +28,48 @@ def make_bbl(boro: pd.Series, block: pd.Series, lot: pd.Series) -> pd.Series:
     return number.astype("Int64").astype("string")
 
 
-def land_use_lookup(pluto: pd.DataFrame) -> pd.Series:
-    """Map every BBL in PLUTO to a land-use group, including retired lot numbers.
+def found_before(bbl: pd.Series, date: pd.Series, active: pd.Series,
+                 window_days: int = 730) -> pd.Series:
+    """Did an inspection of the same lot find rats in the ``window_days`` before this one?
 
-    When a lot is merged, split or turned into a condominium, PLUTO lists its new
-    number and keeps the earlier one in ``appbbl``. Earlier numbers are added when
-    they are not in use now and all lots that came from them have the same land use.
+    Inspections on the same day do not count as earlier, and rows with no BBL are False.
+    A fixed window keeps years comparable: without one, later years would have more lots
+    with a record only because there are more earlier years to look back on.
 
-    >>> pluto = pd.DataFrame({"bbl": ["1000010001.00000000", "1000017501", "1000010005"],
-    ...                       "landuse": ["1", "03", None],
-    ...                       "appbbl": [None, "1000010002.0", None]})
-    >>> land_use_lookup(pluto).to_dict()  # doctest: +NORMALIZE_WHITESPACE
-    {'1000010001': '1-2 family homes', '1000017501': 'Apartment buildings',
-     '1000010005': 'Land use missing', '1000010002': 'Apartment buildings'}
-    """
-    def clean(s: pd.Series) -> pd.Series:
-        return s.astype("string").str.replace(r"\.0*$", "", regex=True)
-
-    use = (clean(pluto["landuse"]).str.zfill(2).map(LAND_USE).fillna(NO_LAND_USE).astype(str))
-    current = pd.Series(use.to_numpy(), index=clean(pluto["bbl"]).to_numpy())
-    current = current[~current.index.duplicated()]
-    old = pd.DataFrame({"old": clean(pluto["appbbl"]), "use": use}).dropna(subset=["old"])
-    old = old[~old["old"].isin(current.index) & (old["old"] != "0")]
-    same = old.groupby("old")["use"].agg(["nunique", "first"])
-    earlier = same.loc[same["nunique"] == 1, "first"]
-    return pd.concat([current, earlier])
-
-
-def prior_history(bbl: pd.Series, date: pd.Series, active: pd.Series,
-                  window_days: int = 730) -> pd.DataFrame:
-    """For each inspection, was the same lot inspected in the ``window_days`` before it?
-
-    ``visited`` is true when the lot had any earlier inspection in the window, and
-    ``found`` when at least one of those found rat activity. Inspections on the same
-    day do not count as earlier. Rows with no BBL get NA. A fixed window keeps years
-    comparable: without one, later years look like more repeat visits only because
-    there are more earlier years to look back on.
-
-    >>> d = pd.to_datetime(["2015-01-01", "2015-06-01", "2018-01-01", "2018-01-01"])
-    >>> out = prior_history(pd.Series(["a", "a", "a", "b"]), pd.Series(d),
-    ...                     pd.Series([True, False, False, False]))
-    >>> out["visited"].tolist(), out["found"].tolist()
-    ([False, True, False, False], [False, True, False, False])
+    >>> d = pd.Series(pd.to_datetime(["2015-01-01", "2015-06-01", "2018-01-01", "2015-06-01"]))
+    >>> found_before(pd.Series(["a", "a", "a", "b"]), d,
+    ...              pd.Series([True, False, False, False])).tolist()
+    [False, True, False, False]
     """
     day = pd.to_datetime(date).dt.normalize()
     df = pd.DataFrame({"bbl": bbl, "day": day, "active": active.astype(bool)})
     known = df[df["bbl"].notna()]
     per_day = (known.groupby(["bbl", "day"], as_index=False)["active"].max()
                .sort_values(["bbl", "day"]))
-    window = pd.Timedelta(days=window_days)
-    last_visit = per_day.groupby("bbl")["day"].shift()
-    per_day["visited"] = (per_day["day"] - last_visit) <= window
-    last_found = per_day["day"].where(per_day["active"]).groupby(per_day["bbl"]).ffill()
-    last_found = last_found.groupby(per_day["bbl"]).shift()
-    per_day["found"] = (per_day["day"] - last_found) <= window
-    merged = known[["bbl", "day"]].merge(
-        per_day[["bbl", "day", "visited", "found"]], on=["bbl", "day"], how="left")
+    # Last day rats were found at the lot, up to the visit before this one.
+    last = per_day["day"].where(per_day["active"]).groupby(per_day["bbl"]).ffill()
+    last = last.groupby(per_day["bbl"]).shift()
+    per_day["found"] = (per_day["day"] - last) <= pd.Timedelta(days=window_days)
+    merged = known[["bbl", "day"]].merge(per_day[["bbl", "day", "found"]],
+                                         on=["bbl", "day"], how="left")
     merged.index = known.index
-    return merged[["visited", "found"]].reindex(df.index).astype("boolean")
+    return merged["found"].reindex(df.index, fill_value=False).astype(bool)
 
 
-def lots_on_block(bbl: pd.Series, date: pd.Series) -> pd.Series:
-    """Count the different lots inspected on the same block on the same day.
+def summarize_sites(inspections: pd.DataFrame, window_days: int = 730) -> pd.DataFrame:
+    """Count initial inspections by year, rat record of the lot and outcome.
 
-    Area-wide inspections cover a block lot by lot, so many lots on one block on one
-    day suggest a planned sweep, and a single lot suggests a visit to that address.
-
-    >>> d = pd.Series(pd.to_datetime(["2015-01-01 09:00", "2015-01-01 10:00", "2015-01-02 09:00"]))
-    >>> lots_on_block(pd.Series(["1000010001", "1000010002", "1000010003"]), d).tolist()
-    [2, 2, 1]
-    """
-    key = [bbl.str[:6], pd.to_datetime(date).dt.normalize()]
-    return bbl.groupby(key).transform("nunique").astype("Int64")
-
-
-def summarize_sites(inspections: pd.DataFrame, pluto: pd.DataFrame,
-                    window_days: int = 730) -> pd.DataFrame:
-    """Turn row-level inspections into counts of initial inspections by kind of site.
-
-    One row per year, borough, land-use group, earlier history, lots inspected on the
-    block that day and outcome, with the number of initial inspections in ``n``.
-    Compliance inspections are used for the history but not counted.
+    ``rat_record`` is true when rats were found at the same lot in the ``window_days``
+    before. Compliance inspections are used for the record but not counted.
     """
     df = inspections.copy()
     df["date"] = pd.to_datetime(df["inspection_date"])
-    df["bbl"] = make_bbl(df["boro_code"], df["block"], df["lot"])
+    df["year"] = df["date"].dt.year
     df["outcome"] = [classify_inspection(t, r)
                      for t, r in zip(df["inspection_type"], df["result"])]
-    past = prior_history(df["bbl"], df["date"], df["outcome"] == "rat_activity", window_days)
-    df["history"] = np.select(
-        [past["found"].fillna(False).astype(bool), past["visited"].fillna(False).astype(bool)],
-        HISTORY[:2], HISTORY[2])
-    df.loc[df["bbl"].isna(), "history"] = "unknown lot"
-
-    first = df[df["inspection_type"].str.lower() == "initial"].copy()
-    lots = lots_on_block(first["bbl"], first["date"])
-    size = lots.fillna(0).astype(int)
-    first["block_lots"] = np.select([size == 0, size == 1, size <= 4],
-                                    ["unknown lot", "1", "2-4"], "5+")
-    first["land_use"] = first["bbl"].map(land_use_lookup(pluto)).fillna(NOT_MATCHED)
-    first["borough"] = pd.to_numeric(first["boro_code"], errors="coerce").map(
-        dict(zip([2, 3, 1, 4, 5], BOROUGHS))).fillna("Unknown")
-    first["year"] = first["date"].dt.year
+    bbl = make_bbl(df["boro_code"], df["block"], df["lot"])
+    df["rat_record"] = found_before(bbl, df["date"], df["outcome"] == "rat_activity", window_days)
+    first = df[df["inspection_type"].str.lower() == "initial"]
     return first.groupby(SITE_COLUMNS[:-1]).size().reset_index(name="n")
 
 
@@ -172,13 +82,13 @@ def load_sites(path: str | Path) -> pd.DataFrame:
     return sites[SITE_COLUMNS]
 
 
-def composition(sites: pd.DataFrame, by: str) -> pd.DataFrame:
-    """Share of each year's initial inspections, and the share finding rats, by site group.
+def composition(sites: pd.DataFrame, by: str = "rat_record") -> pd.DataFrame:
+    """Share of each year's initial inspections, and the share finding rats, by group.
 
-    >>> s = pd.DataFrame({"year": [2019, 2019, 2019], "land_use": ["A", "A", "B"],
+    >>> s = pd.DataFrame({"year": [2019, 2019, 2019], "rat_record": [True, True, False],
     ...                   "outcome": ["rat_activity", "passed", "passed"], "n": [1, 3, 4]})
-    >>> composition(s, "land_use")[["share_pct", "activity_pct"]].to_numpy().tolist()
-    [[50.0, 25.0], [50.0, 0.0]]
+    >>> composition(s)[["share_pct", "activity_pct"]].to_numpy().tolist()
+    [[50.0, 0.0], [50.0, 25.0]]
     """
     total = sites.groupby(["year", by])["n"].sum()
     active = (sites[sites["outcome"] == "rat_activity"].groupby(["year", by])["n"].sum()
@@ -189,9 +99,9 @@ def composition(sites: pd.DataFrame, by: str) -> pd.DataFrame:
     return out.reset_index()
 
 
-def decompose_change(sites: pd.DataFrame, by: list[str], base_years: list[int],
-                     year: int) -> dict[str, float]:
-    """Split a change in the activity share into site mix and change within site groups.
+def decompose_change(sites: pd.DataFrame, base_years: list[int], year: int,
+                     by: str = "rat_record") -> dict[str, float]:
+    """Split a change in the activity share into site mix and change within groups.
 
     Kitagawa decomposition: ``mix`` is the change in each group's share of inspections
     times its average activity share, and ``within`` is the change in each group's
@@ -202,7 +112,7 @@ def decompose_change(sites: pd.DataFrame, by: list[str], base_years: list[int],
     >>> s = pd.DataFrame({"year": [1, 1, 1, 1, 2, 2, 2, 2], "g": list("aabb") * 2,
     ...                   "outcome": ["rat_activity", "passed"] * 4,
     ...                   "n": [10, 90, 40, 60, 5, 45, 60, 90]})
-    >>> {k: round(v, 2) for k, v in decompose_change(s, ["g"], [1], 2).items()}
+    >>> {k: round(v, 2) for k, v in decompose_change(s, [1], 2, by="g").items()}
     {'base': 25.0, 'new': 32.5, 'change': 7.5, 'mix': 7.5, 'within': 0.0}
     """
     def shares(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series]:

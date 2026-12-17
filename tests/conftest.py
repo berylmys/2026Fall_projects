@@ -114,17 +114,15 @@ def inspections_path(tmp_path: Path) -> Path:
 def make_inspection_sites(years: list[int]) -> pd.DataFrame:
     """Make a site table in the format of scripts/build_inspection_sites.py.
 
-    Rats are found at 10% of apartment buildings with no history and 40% of those with
-    rats found before, every year. The second group grows, so only the mix changes.
+    Rats are found at 40% of lots with a rat record and 10% of other lots, every year.
+    The first group grows, so only the mix of lots changes.
     """
     rows = []
     for i, year in enumerate(years):
-        for history, n, rate in (("not inspected", 1000 - 100 * i, 0.1),
-                                 ("rats found before", 100 + 100 * i, 0.4)):
+        for rat_record, n, rate in ((False, 1000 - 100 * i, 0.1), (True, 100 + 100 * i, 0.4)):
             active = round(n * rate)
             for outcome, count in (("rat_activity", active), ("passed", n - active)):
-                rows.append({"year": year, "borough": "Bronx", "land_use": "Apartment buildings",
-                             "history": history, "block_lots": "1", "outcome": outcome,
+                rows.append({"year": year, "rat_record": rat_record, "outcome": outcome,
                              "n": count})
     return pd.DataFrame(rows)
 

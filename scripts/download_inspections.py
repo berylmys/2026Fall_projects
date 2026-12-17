@@ -79,15 +79,14 @@ def periods(start: str, end: str) -> list[tuple[int, pd.Timestamp, pd.Timestamp]
     return out
 
 
-def request_csv(params: dict[str, str], endpoint: str = ENDPOINT,
-                dtype: object = None) -> pd.DataFrame:
+def request_csv(params: dict[str, str], dtype: object = None) -> pd.DataFrame:
     """Get one page of CSV from the Open Data API, retrying when it is busy."""
     headers = {}
     if os.environ.get("SODA_APP_TOKEN"):
         headers["X-App-Token"] = os.environ["SODA_APP_TOKEN"]
     for attempt in range(1, RETRIES + 1):
         try:
-            resp = requests.get(endpoint, params=params, headers=headers, timeout=TIMEOUT)
+            resp = requests.get(ENDPOINT, params=params, headers=headers, timeout=TIMEOUT)
             if resp.status_code == 200:
                 return pd.read_csv(io.StringIO(resp.text), dtype=dtype)
             problem = f"HTTP {resp.status_code}: {resp.text[:300]}"

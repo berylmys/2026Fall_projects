@@ -18,19 +18,19 @@ Tests: 19 new tests in `tests/test_revisions.py` and `stats.py` doctests plus 2 
 ## Follow-up question: did the 2020 jump come from prioritizing sites with rats?
 
 The notebook said the jump in H4 after 2019 may come from inspecting more urgent sites, but
-did not test it, and the inspection records do not give the type of site. New supplementary
-check S3 downloads the inspections with their tax lot, adds land use from PLUTO, and checks
-earlier visits to the same lot.
+did not test it. New supplementary check S3 downloads the inspections with their tax lot and
+checks whether rats had been found at the same lot in the two years before.
 
-- **2020: mostly yes.** 5.8 of the 7.5-point rise over 2015–2019 comes from a different mix
-  of sites: more lots where rats had been found in the past two years (22% to 29% of
-  inspections) and fewer whole-block sweeps (single-lot visits 12% to 23%).
-- **2021 and 2022: mostly no.** The mix accounts for 6.7 of 16.4 points and 3.1 of 10.9. The
-  rest is rats found more often at similar sites. That may be more rats, or targeting the data
-  do not show, such as visits that follow a 311 complaint.
-- **Site type is not the reason.** Land use alone accounts for 0.4 of the 7.5 points in 2020.
-- **Effect on H4.** The verdict is unchanged, but 1.2 of the 2.6-point rise from 2012–13 to 2019
-  also comes from the mix of sites, so the evidence from inspections is weaker than it looks.
+- **2020: partly.** Lots with a rat record rose from 22% of initial inspections in 2019 to 29%.
+  This accounts for 2.7 of the 7.5-point rise over 2015–2019 (36%).
+- **2021 and 2022: a small part.** It accounts for 2.5 of 16.4 points and 1.7 of 10.9 (15% each).
+- **The rest** is rats found more often both at lots with a record and at other lots. That may
+  be more rats, or other changes in which sites were inspected that S3 does not measure.
+- **Effect on H4.** The verdict is unchanged, but 2.3 of the 2.6-point rise from 2012–13 to 2019
+  goes with more inspections at lots with a rat record, so the evidence from inspections is
+  weaker than it looks. More rats also lead to more lots with a record, so this is not proof
+  that the rise is only about where inspectors went.
 
-The 2020 result holds with a one-year or three-year look-back (5.8 and 6.4 points) and with
-2019 alone as the base year (6.1 of 7.0 points).
+The inspection records do not give the type of site, and S3 does not cover it. The 2020 result
+is similar with a one-year or three-year look-back (2.0 and 3.2 points) and with 2019 alone as
+the base year (2.1 of 7.0 points).

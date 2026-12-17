@@ -445,29 +445,26 @@ def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
 def s3_sites(ctx: Context, base_years: tuple[int, ...] = (2015, 2016, 2017, 2018, 2019),
              new_years: tuple[int, ...] = (2020, 2021, 2022),
              first_year: int = 2012, early_years: tuple[int, ...] = (2012, 2013)) -> Result:
-    """S3 (supplementary): did inspectors find more rats after 2019 because they went to
-    different sites?
+    """S3 (supplementary): did inspectors find more rats after 2019 because more inspections
+    went to lots with a rat record?
 
+    A lot has a rat record when an inspection found rats there in the two years before.
     The rise in the share of initial inspections finding rat activity, from the pooled
-    ``base_years`` to each of ``new_years``, is split into the part that comes from a
-    different mix of sites and the part that comes from finding rats more often at similar
-    sites (:func:`ratsight.sites.decompose_change`). Sites are described by PLUTO land
-    use, whether rats were found at the lot in the two years before, how many lots were
-    inspected on the block that day, and borough.
+    ``base_years`` to each of ``new_years``, is split into the part that comes from more
+    inspections at lots with a record (``mix``) and the part that comes from finding rats
+    more often within each group of lots (``within``); see
+    :func:`ratsight.sites.decompose_change`.
 
     ``first_year`` is the first year shown in the tables. The inspection data start in
-    2010, so a full two-year look-back exists from 2012.
+    2010, so a full two-year look-back exists from 2012. ``early_years`` are used for a
+    second question (table ``s3_before_2020``): the same split for the smaller rise up to
+    the last base year, which H4 relies on.
 
-    ``early_years`` are used for a second question (table ``s3_before_2020``): how much of
-    the smaller rise up to the last base year, which H4 relies on, comes from the mix.
+    The label is "supported" if the mix is more than half of the rise in every new year,
+    "partly supported" if it adds to the rise in some year, and "not supported" otherwise.
 
-    The label says how much the mix of sites (by all these features together) accounts
-    for: "supported" if it is more than half of the rise in every new year, "partly
-    supported" if it is in some years.
-
-    The split describes the data; it does not say why the mix changed. Anything not
-    measured here, such as whether a 311 complaint led to the visit, ends up in the
-    "similar sites" part.
+    The split describes the data; it does not say why inspectors went where they did. Other
+    differences between sites are not measured and end up in ``within``.
     """
     if ctx.inspection_sites is None:
         raise ValueError("s3_sites needs data.inspection_sites_csv in the config.")
@@ -477,68 +474,38 @@ def s3_sites(ctx: Context, base_years: tuple[int, ...] = (2015, 2016, 2017, 2018
     if absent:
         raise ValueError(f"No inspection sites for {sorted(absent)}")
 
-    parts = pd.DataFrame([
-        {"grouped_by": name, "year": year,
-         **sites.decompose_change(table, by, list(base_years), year)}
-        for name, by in sites.SITE_FACTORS.items() for year in new_years])
+    parts = pd.DataFrame([{"year": y, **sites.decompose_change(table, list(base_years), y)}
+                          for y in new_years])
     parts["mix_share_pct"] = parts["mix"] / parts["change"] * 100
-
-    early = [y for y in early_years if y in set(table["year"])]
-    before = pd.DataFrame([
-        {"grouped_by": name, "from": f"{min(early)}-{max(early)}", "to": max(base_years),
-         **sites.decompose_change(table, by, early, max(base_years))}
-        for name, by in sites.SITE_FACTORS.items()] if early else [])
-
-    land = sites.composition(table, "land_use")
-    history = sites.composition(table, "history")
-    block = sites.composition(table, "block_lots")
-
-    def share(frame: pd.DataFrame, column: str, values: list[str]) -> pd.Series:
-        return (frame[frame[column].isin(values)].groupby("year")["share_pct"].sum()
-                .reindex(sorted(table["year"].unique()), fill_value=0.0))
-
-    profile = pd.DataFrame({
-        "Lot inspected in the past 2 years": share(history, "history", sites.HISTORY[:2]),
-        "Rats found at the lot in the past 2 years": share(history, "history", sites.HISTORY[:1]),
-        "Only lot inspected on the block that day": share(block, "block_lots", ["1"]),
-        "Apartment buildings": share(land, "land_use", ["Apartment buildings"]),
-    }).rename_axis("year").reset_index()
-    matched = 100 - share(land, "land_use", [sites.NOT_MATCHED])
-    overall = parts[parts["grouped_by"] == "all three and borough"].reset_index(drop=True)
-    fig = plots.plot_sites(profile, overall, ctx.out_dir / "figures" / "s3_sites.png")
-
-    by_year = profile.set_index("year")
     last_base, first_new = max(base_years), min(new_years)
-    lead = overall.iloc[0]
-    land_first = parts[(parts["grouped_by"] == "land use") & (parts["year"] == first_new)].iloc[0]
-    label = ("SUPPORTED" if (overall["mix_share_pct"] > 50).all()
-             else "PARTLY SUPPORTED" if (overall["mix_share_pct"] > 50).any()
-             else "NOT SUPPORTED")
+    early = [y for y in early_years if y in set(table["year"])]
+    before = pd.DataFrame([{"from": f"{min(early)}-{max(early)}", "to": last_base,
+                            **sites.decompose_change(table, early, last_base)}] if early else [])
+    record = sites.composition(table)
+    fig = plots.plot_sites(record, parts, ctx.out_dir / "figures" / "s3_sites.png")
 
-    def move(column: str) -> str:
-        return f"{by_year.loc[last_base, column]:.0f}% to {by_year.loc[first_new, column]:.0f}%"
+    label = ("SUPPORTED" if (parts["mix_share_pct"] > 50).all()
+             else "PARTLY SUPPORTED" if (parts["mix"] > 0).any() else "NOT SUPPORTED")
+    with_record = record[record["rat_record"]].set_index("year")
+    without = record[~record["rat_record"]].set_index("year")
+
+    def move(frame: pd.DataFrame, column: str) -> str:
+        return f"{frame.loc[last_base, column]:.0f}% to {frame.loc[first_new, column]:.0f}%"
 
     shares = ", ".join(f"{r.mix:.1f} of {r.change:.1f} points in {int(r.year)}"
-                       for r in overall.itertuples())
+                       for r in parts.itertuples())
     verdict = (
-        f"{label}: compared with {min(base_years)}-{last_base} ({lead.base:.1f}% finding rats), a "
-        f"different mix of sites accounts for {shares}. From {last_base} to {first_new}, lots where "
-        f"rats were found in the past two years went from "
-        f"{move('Rats found at the lot in the past 2 years')} of initial inspections, and visits "
-        f"to a single lot on a block from {move('Only lot inspected on the block that day')}. "
-        f"Repeat visits of any kind barely changed "
-        f"({move('Lot inspected in the past 2 years')}). Land use alone accounts for "
-        f"{land_first.mix:.1f} points in {first_new}. {matched.mean():.1f}% of inspections have a "
-        f"lot in PLUTO, averaged over the years."
+        f"{label}: from {last_base} to {first_new}, lots where rats were found in the past two "
+        f"years went from {move(with_record, 'share_pct')} of initial inspections. Compared with "
+        f"{min(base_years)}-{last_base} ({parts['base'].iloc[0]:.1f}% finding rats), this accounts "
+        f"for {shares}. The rest comes from finding rats more often in both groups: "
+        f"{move(with_record, 'activity_pct')} at lots with a record and "
+        f"{move(without, 'activity_pct')} at other lots."
     )
-    return Result("S3", "More rats were found after 2019 because different sites were inspected",
-                  verdict,
+    return Result("S3", "More rats were found after 2019 because inspectors went to more lots "
+                  "with a rat record", verdict,
                   {"s3_decomposition": parts.round(2), "s3_before_2020": before.round(2),
-                   "s3_site_profile": profile.round(2),
-                   "s3_land_use": land.round(2), "s3_history": history.round(2),
-                   "s3_block_lots": block.round(2),
-                   "s3_pluto_match": matched.rename("matched_pct").reset_index().round(2)},
-                  [fig])
+                   "s3_rat_record": record.round(2)}, [fig])
 
 
 # These names match the keys in config.yaml.

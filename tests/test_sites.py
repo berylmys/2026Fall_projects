@@ -1,4 +1,4 @@
-"""Tests for the inspected-site analysis (S3): tax lots, land use, earlier visits, mix."""
+"""Tests for the rat-record analysis (S3): tax lots, earlier finds and the mix of lots."""
 
 from __future__ import annotations
 
@@ -14,33 +14,22 @@ from ratsight import experiments, load, sites
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_prior_history_matches_brute_force():
+def test_found_before_matches_brute_force():
     rng = np.random.default_rng(4)
     n = 400
     bbl = pd.Series(rng.choice(["a", "b", "c", "d", None], n), dtype="object")
     date = pd.Series(pd.Timestamp("2015-01-01") + pd.to_timedelta(rng.integers(0, 3000, n), "D")
                      + pd.to_timedelta(rng.integers(8, 17, n), "h"))
     active = pd.Series(rng.random(n) < 0.2)
-    out = sites.prior_history(bbl, date, active, window_days=100)
+    out = sites.found_before(bbl, date, active, window_days=100)
     day = date.dt.normalize()
     for i in range(n):
         if bbl[i] is None:
-            assert out.loc[i].isna().all()
+            assert not out[i]
             continue
         gap = (day[i] - day).dt.days
         earlier = (bbl == bbl[i]) & (gap > 0) & (gap <= 100)
-        assert out.loc[i, "visited"] == earlier.any()
-        assert out.loc[i, "found"] == (earlier & active).any()
-
-
-def test_land_use_lookup_skips_ambiguous_old_lots():
-    pluto = pd.DataFrame({
-        "bbl": ["1000010010", "1000010011", "1000010012"], "landuse": ["1", "5", "11"],
-        # Lot 1 was split into two lots with different uses; lot 10 still exists.
-        "appbbl": ["1000010001", "1000010001", "1000010010"]})
-    use = sites.land_use_lookup(pluto)
-    assert "1000010001" not in use.index
-    assert use["1000010010"] == "1-2 family homes" and use.index.is_unique
+        assert out[i] == (earlier & active).any()
 
 
 def test_decomposition_adds_up_and_finds_pure_changes():
@@ -50,11 +39,11 @@ def test_decomposition_adds_up_and_finds_pure_changes():
                 for o, n in (("rat_activity", round(size * rate)), ("passed", round(size * (1 - rate))))]
     s = pd.DataFrame(frame(1, (800, 200), (0.1, 0.5)) + frame(2, (200, 800), (0.1, 0.5))
                      + frame(3, (800, 200), (0.2, 0.6)) + frame(4, (500, 500), (0.3, 0.4)))
-    only_mix = sites.decompose_change(s, ["g"], [1], 2)
+    only_mix = sites.decompose_change(s, [1], 2, by="g")
     assert only_mix["within"] == pytest.approx(0) and only_mix["mix"] == pytest.approx(24)
-    only_rate = sites.decompose_change(s, ["g"], [1], 3)
+    only_rate = sites.decompose_change(s, [1], 3, by="g")
     assert only_rate["mix"] == pytest.approx(0) and only_rate["within"] == pytest.approx(10)
-    both = sites.decompose_change(s, ["g"], [1, 2], 4)
+    both = sites.decompose_change(s, [1, 2], 4, by="g")
     assert both["mix"] + both["within"] == pytest.approx(both["new"] - both["base"])
 
 
@@ -66,21 +55,17 @@ def test_summarize_sites_counts_each_initial_inspection_once():
         "inspection_type": ["Initial", "Compliance", "Initial", "Initial", "Initial"],
         "result": ["Passed", "Failed for Rat Activity", "Failed for Rat Activity", "Passed", "Passed"],
         "boro_code": ["2", "2", "2", "2", None], "block": ["5"] * 5, "lot": ["1", "1", "1", "2", "1"]})
-    pluto = pd.DataFrame({"bbl": ["2000050001"], "landuse": ["2"], "appbbl": [None]})
-    out = sites.summarize_sites(raw, pluto)
+    out = sites.summarize_sites(raw)
     assert out["n"].sum() == 4  # the compliance visit is history only
-    row = out[(out["year"] == 2020) & (out["land_use"] == "Apartment buildings")].iloc[0]
-    assert row["history"] == "rats found before" and row["block_lots"] == "2-4"
-    assert row["borough"] == "Bronx"
-    unknown = out[out["borough"] == "Unknown"].iloc[0]
-    assert unknown["history"] == unknown["block_lots"] == "unknown lot"
-    assert unknown["land_use"] == sites.NOT_MATCHED
+    # Only lot 1 in 2020 has a record: the compliance visit found rats there in 2019.
+    record = out[out["rat_record"]]
+    assert record[["year", "outcome", "n"]].to_numpy().tolist() == [[2020, "rat_activity", 1]]
 
 
 def test_load_sites_checks_columns(tmp_path):
     path = tmp_path / "sites.csv"
     path.write_text("year,n\n2020,1\n")
-    with pytest.raises(ValueError, match="land_use"):
+    with pytest.raises(ValueError, match="rat_record"):
         sites.load_sites(path)
 
 

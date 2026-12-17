@@ -163,11 +163,8 @@ def test_h3_skips_map_table_when_years_missing(ctx):
 
 def test_s3_attributes_a_pure_mix_change_to_the_mix(ctx):
     res = experiments.run_experiment("s3_sites", ctx, S3_PARAMS)
-    parts = res.tables["s3_decomposition"].set_index(["grouped_by", "year"])
-    row = parts.loc[("earlier visits", 2019)]
+    row = res.tables["s3_decomposition"].set_index("year").loc[2019]
     assert row["change"] > 5 and row["within"] == pytest.approx(0, abs=0.01)
-    # Land use never changes here, so on its own it explains nothing.
-    assert parts.loc[("land use", 2019), "mix"] == pytest.approx(0, abs=0.01)
     assert res.verdict.startswith("SUPPORTED")
 
 

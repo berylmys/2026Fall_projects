@@ -45,8 +45,8 @@ SUPPORTED: original method overstates Jan-Jun by 22% on average vs 8% for Jul-De
 SUPPORTED: 18.8% of complaints repeat a complaint at the same address within 30 days; top 'hotspot' addresses shrink sharply when counted as episodes.
 
 
-## S3: More rats were found after 2019 because different sites were inspected
+## S3: More rats were found after 2019 because inspectors went to more lots with a rat record
 
-PARTLY SUPPORTED: compared with 2015-2019 (12.3% finding rats), a different mix of sites accounts for 5.8 of 7.5 points in 2020, 6.7 of 16.4 points in 2021, 3.1 of 10.9 points in 2022. From 2019 to 2020, lots where rats were found in the past two years went from 22% to 29% of initial inspections, and visits to a single lot on a block from 12% to 23%. Repeat visits of any kind barely changed (77% to 81%). Land use alone accounts for 0.4 points in 2020. 98.0% of inspections have a lot in PLUTO, averaged over the years.
+PARTLY SUPPORTED: from 2019 to 2020, lots where rats were found in the past two years went from 22% to 29% of initial inspections. Compared with 2015-2019 (12.3% finding rats), this accounts for 2.7 of 7.5 points in 2020, 2.5 of 16.4 points in 2021, 1.7 of 10.9 points in 2022. The rest comes from finding rats more often in both groups: 34% to 41% at lots with a record and 7% to 11% at other lots.
 
 ![S3](figures/s3_sites.png)
