@@ -93,15 +93,25 @@ def plot_monthly(original: pd.Series, corrected: pd.DataFrame, path: Path) -> Pa
     return _save(fig, path)
 
 
-def plot_concentration(conc: pd.DataFrame, path: Path) -> Path:
-    """Gini coefficient across ZIP codes per year with bootstrap interval."""
+def plot_concentration(conc: pd.DataFrame, path: Path,
+                       per_capita: pd.DataFrame | None = None) -> Path:
+    """Gini coefficient across ZIP codes per year with bootstrap interval.
+
+    With ``per_capita``, also draw the population-weighted Gini of complaint rates.
+    """
     fig, ax = plt.subplots(figsize=(8, 4.5))
     ax.fill_between(conc["year"], conc["gini_low"], conc["gini_high"],
-                    color=SERIES[0], alpha=0.2, linewidth=0, label="95% interval")
+                    color=SERIES[0], alpha=0.2, linewidth=0)
     ax.plot(conc["year"], conc["gini"], color=SERIES[0], linewidth=2, marker="o",
-            markersize=5, label="Gini across ZIP codes")
-    ax.legend(frameon=False, labelcolor=TEXT)
-    _style(ax, "H3  Spatial concentration of complaints (higher = more concentrated)",
+            markersize=5, label="Complaint counts across ZIP codes")
+    if per_capita is not None:
+        ax.fill_between(per_capita["year"], per_capita["gini_pc_low"],
+                        per_capita["gini_pc_high"], color=SERIES[1], alpha=0.2, linewidth=0)
+        ax.plot(per_capita["year"], per_capita["gini_pc"], color=SERIES[1], linewidth=2,
+                marker="o", markersize=5, label="Complaints per resident (MODZCTA)")
+    ax.legend(frameon=False, labelcolor=TEXT, title="Shaded: 95% interval",
+              title_fontsize=8)
+    _style(ax, "H3  Concentration of 311 complaint reports (higher = more concentrated)",
            "Gini")
     return _save(fig, path)
 

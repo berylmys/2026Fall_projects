@@ -1,11 +1,12 @@
 """Download a summary of DOHMH rodent inspections from NYC Open Data.
 
-    python scripts/download_inspections.py [--end 2023-06-25] [--out data/raw/Rodent_Inspection_summary.csv]
+    python scripts/download_inspections.py [--end 2023-06-25] [--out data/Rodent_Inspection_summary.csv]
 
 The full Rodent Inspection dataset (p937-wjvj) has millions of rows, which is too big
 for GitHub. The analysis only needs counts, so this script asks the Open Data API
 (SoQL) to count inspections by borough, ZIP code, inspection type and result, one
-year at a time. The result is a small CSV that can be committed with the code.
+year at a time. The result is a small CSV (about 1.2 MB) that is committed with the
+code as data/Rodent_Inspection_summary.csv, so H4 runs without this script.
 
 The API is sometimes slow or busy (HTTP 503 / timeouts). The script retries, splits a
 slow year into months, and caches each finished year in data/raw/_inspection_parts/,
@@ -157,7 +158,7 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--start", default="2010-01-01")
     parser.add_argument("--end", default="2023-06-25")
-    parser.add_argument("--out", default="data/raw/Rodent_Inspection_summary.csv")
+    parser.add_argument("--out", default="data/Rodent_Inspection_summary.csv")
     parser.add_argument("--from-file", help="build the summary from a downloaded full CSV")
     args = parser.parse_args()
 
@@ -169,7 +170,7 @@ def main() -> None:
         report(summary, out)
         return
 
-    cache = out.parent / "_inspection_parts"
+    cache = Path("data/raw/_inspection_parts")
     cache.mkdir(parents=True, exist_ok=True)
     print(f"Counting rodent inspections from {args.start} to {args.end} ...")
     tables = []

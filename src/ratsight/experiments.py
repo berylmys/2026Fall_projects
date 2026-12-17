@@ -25,6 +25,7 @@ class Context:
     seed: int = 0
     n_boot: int = 1000
     inspections: pd.DataFrame | None = None
+    zip_population: pd.DataFrame | None = None
 
     @property
     def population(self) -> pd.DataFrame:
@@ -59,14 +60,45 @@ def h1_per_capita(ctx: Context, per: int = 10_000) -> Result:
     table["original_rank"] = table["original_rate"].rank(ascending=False).astype(int)
     table["corrected_rank"] = table["corrected_rate"].rank(ascending=False).astype(int)
     changed = table.index[table["original_rank"] != table["corrected_rank"]].tolist()
+    sens = population_sensitivity(totals, ctx.population_anchors, all_years, per)
     fig = plots.plot_rate_comparison(table, ctx.out_dir / "figures" / "h1_per_capita.png")
     order = " > ".join(table.sort_values("corrected_rank").index)
+    rank_cols = [c for c in sens.columns if c.endswith("_rank")]
+    stable = bool((sens[rank_cols].nunique(axis=1) == 1).all())
+    top = {sens[c].idxmin() for c in rank_cols}
+    robust = (f" The corrected order is the same with the 2010 census, the 2020 census and "
+              f"the interpolated populations." if stable else
+              f" The top borough under the three population assumptions: "
+              f"{', '.join(sorted(top))}; see h1_population_sensitivity.")
     verdict = (
         f"SUPPORTED: ranking changes for {', '.join(changed)}. Corrected order: {order}."
         if changed else f"NOT SUPPORTED: ranking unchanged ({order})."
-    )
+    ) + robust
     return Result("H1", "Fixing the per-capita bug changes the borough ranking",
-                  verdict, {"h1_per_capita": table.round(2)}, [fig])
+                  verdict, {"h1_per_capita": table.round(2),
+                            "h1_population_sensitivity": sens.round(2)}, [fig])
+
+
+def population_sensitivity(totals: dict[str, int], anchors: pd.DataFrame,
+                           years: list[int], per: int = 10_000) -> pd.DataFrame:
+    """Recompute the corrected borough rates under three population assumptions.
+
+    ``census_2010`` and ``census_2020`` divide every borough's complaint total by
+    one census count; ``interpolated`` uses the average of the yearly
+    populations from :func:`ratsight.load.population_by_year` (straight line
+    2010-2020, 2020 count carried forward after 2020), which is what H1 uses.
+    """
+    pops = {
+        "census_2010": anchors[anchors["year"] == 2010].set_index("borough")["population"],
+        "census_2020": anchors[anchors["year"] == 2020].set_index("borough")["population"],
+        "interpolated": population_by_year(anchors, years).groupby("borough")["population"].mean(),
+    }
+    out = pd.DataFrame(index=pd.Index(BOROUGHS, name="borough"))
+    for name, pop in pops.items():
+        out[f"{name}_rate"] = [totals[b] / pop[b] * per for b in BOROUGHS]
+    for name in pops:
+        out[f"{name}_rank"] = out[f"{name}_rate"].rank(ascending=False).astype(int)
+    return out.sort_values("interpolated_rank")
 
 
 def h2_trend(ctx: Context, per: int = 100_000, repeat_window_days: int = 30,
@@ -154,7 +186,13 @@ def s1_seasonality(ctx: Context) -> Result:
 
 def h3_concentration(ctx: Context, unit: str = "Incident Zip", top_fraction: float = 0.1,
                      map_years: tuple[int, ...] = (2010, 2016, 2022)) -> Result:
-    """H3: complaints became less concentrated (the original's "spread" claim).
+    """H3: complaint reports became less concentrated (the original's "spread" claim).
+
+    Two measures are reported. The Gini of raw complaint counts across ZIP codes
+    says where reports were made. When ``ctx.zip_population`` is available, a
+    population-weighted Gini of complaints per resident across MODZCTA areas
+    says whether complaints are concentrated beyond where people live. Both are
+    about 311 reports, not about where rats are.
 
     Also redoes the three heat maps the original used as evidence (``map_years``), to
     show that its middle map plotted the first year's data twice.
@@ -169,18 +207,44 @@ def h3_concentration(ctx: Context, unit: str = "Incident Zip", top_fraction: flo
         highs.append(hi)
     conc["gini_low"], conc["gini_high"] = lows, highs
     trend = stats.trend_test(conc["year"], conc["gini"])
-    fig = plots.plot_concentration(conc, ctx.out_dir / "figures" / "h3_concentration.png")
-    direction = ("decreasing (more spread out)" if trend.significant_decrease
-                 else "increasing (more concentrated)" if trend.significant_increase
-                 else "no significant change")
+
+    def describe(t: stats.TrendResult) -> str:
+        return ("decreasing (more spread out)" if t.significant_decrease
+                else "increasing (more concentrated)" if t.significant_increase
+                else "no significant change")
+
     first, last = conc.iloc[0], conc.iloc[-1]
     verdict = (
-        f"Gini across {unit} went from {first.gini:.3f} ({int(first.year)}) to "
-        f"{last.gini:.3f} ({int(last.year)}); trend is {direction} "
+        f"Gini of complaint counts across {unit} went from {first.gini:.3f} ({int(first.year)}) "
+        f"to {last.gini:.3f} ({int(last.year)}); trend is {describe(trend)} "
         f"(slope {trend.slope:.4f}/yr, 95% CI {trend.slope_low:.4f} to {trend.slope_high:.4f})."
     )
-    verdict = ("SUPPORTED: " if trend.significant_decrease else "NOT SUPPORTED: ") + verdict
+    decreasing = [trend.significant_decrease]
     tables = {"h3_concentration": conc.round(4)}
+    pc = None
+    if ctx.zip_population is not None:
+        pc, counts = metrics.per_capita_concentration_by_year(
+            ctx.sightings, ctx.zip_population, ctx.years, unit)
+        pops = counts.attrs["population"].to_numpy()
+        cis = [stats.multinomial_ci(row.to_numpy(), lambda c: metrics.weighted_gini(c, pops),
+                                    ctx.n_boot, seed=ctx.seed + 100 + i)
+               for i, (_y, row) in enumerate(counts.iterrows())]
+        pc["gini_pc_low"], pc["gini_pc_high"] = zip(*cis)
+        t_pc = stats.trend_test(pc["year"], pc["gini_pc"])
+        decreasing.append(t_pc.significant_decrease)
+        p0, p1 = pc.iloc[0], pc.iloc[-1]
+        verdict += (
+            f" Per resident (population-weighted Gini of complaints per 10,000 residents across "
+            f"{len(pops)} MODZCTA areas) it went from {p0.gini_pc:.3f} to {p1.gini_pc:.3f}; "
+            f"trend is {describe(t_pc)} (slope {t_pc.slope:.4f}/yr, 95% CI {t_pc.slope_low:.4f} "
+            f"to {t_pc.slope_high:.4f}); {int(pc['unmatched'].sum()):,} complaints with "
+            f"non-residential ZIP codes were left out."
+        )
+        tables["h3_per_capita"] = pc.round(4)
+    label = ("SUPPORTED" if all(decreasing) else "PARTLY SUPPORTED" if any(decreasing)
+             else "NOT SUPPORTED")
+    verdict = f"{label}: " + verdict
+    fig = plots.plot_concentration(conc, ctx.out_dir / "figures" / "h3_concentration.png", pc)
     present = set(ctx.sightings["year"].unique())
     if len(map_years) == 3 and set(map_years) <= present:
         layers = original.original_heatmap_layers(ctx.sightings, tuple(map_years))
@@ -197,7 +261,8 @@ def h3_concentration(ctx: Context, unit: str = "Incident Zip", top_fraction: flo
             f"({int(mid.points_shown):,} points in {int(mid.layers)} layers) instead of the "
             f"{int(mid.points_that_year):,} complaints from {maps.index[1]}."
         )
-    return Result("H3", "Complaints became more spread out over time", verdict, tables, [fig])
+    return Result("H3", "Complaint reports became more spread out across ZIP codes",
+                  verdict, tables, [fig])
 
 
 def s2_repeats(ctx: Context, windows: tuple[int, ...] = (7, 30, 90)) -> Result:
@@ -223,15 +288,31 @@ def s2_repeats(ctx: Context, windows: tuple[int, ...] = (7, 30, 90)) -> Result:
 
 def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",),
                    per: int = 100_000, baseline_end: int = 2019,
-                   similar_ratio: float = 0.5) -> Result:
+                   similar_ratio: float | None = None) -> Result:
     """H4: rodent inspections show the same rise as 311 complaints.
 
     The trend is tested on all years and on the years up to ``baseline_end``, because
     inspection volumes changed sharply after 2019 (fewer inspections in 2020-21).
-    Growth is compared in relative terms (slope as % of the series' median per year).
-    The rise counts as "the same" when the inspection share grows at least
-    ``similar_ratio`` times as fast as the complaint rate; a slower but real rise is
-    "partly supported".
+    Growth is compared in relative terms: each Theil-Sen slope and its 95% interval
+    are divided by the series' median, giving % per year.
+
+    Decision rule (no tuning constant): "supported in direction" when both series
+    rise (95% interval of the Theil-Sen slope above zero); "not supported"
+    otherwise. The hypothesis is about direction, so this is the strongest verdict
+    the rule gives. How fast each rose is reported separately: the difference in
+    relative growth (complaints minus inspection share, % a year) is estimated
+    directly, with a bootstrap interval over paired years (table
+    ``h4_growth_difference``). An interval above zero means complaints rose
+    faster; an interval that includes zero does not show equal pace, which would
+    need an equivalence test with a stated margin.
+
+    Passing ``similar_ratio`` instead uses the earlier fixed rule ("supported" if
+    inspection growth >= ``similar_ratio`` x complaint growth, otherwise "partly
+    supported"); it is kept only for comparison.
+
+    Inspections are not a random sample of the city: many initial inspections
+    follow a 311 complaint, so the activity share describes inspected properties,
+    not all of NYC.
     """
     if ctx.inspections is None:
         raise ValueError("h4_inspections needs inspection data (data.inspections_csv in config).")
@@ -259,6 +340,8 @@ def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
             trend_rows.append({"series": col, "years": period, "slope_per_year": r.slope,
                                "slope_low": r.slope_low, "slope_high": r.slope_high,
                                "pct_per_year": r.slope / frame[col].median() * 100,
+                               "pct_low": r.slope_low / frame[col].median() * 100,
+                               "pct_high": r.slope_high / frame[col].median() * 100,
                                "kendall_tau": r.tau, "p_value": r.p_value})
     trends = pd.DataFrame(trend_rows)
     later = annual[annual["year"] > baseline_end]
@@ -303,13 +386,31 @@ def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
     first, last = frame.iloc[0], frame.iloc[-1]
     direction = ("rose" if act.slope_low > 0 else "fell" if act.slope_high < 0
                  else "showed no clear trend")
-    ratio = act.pct_per_year / comp.pct_per_year if comp.pct_per_year > 0 else float("nan")
-    if act.slope_low > 0 and comp.slope_low > 0 and ratio >= similar_ratio:
-        label = "SUPPORTED"
-    elif act.slope_low > 0 and comp.slope_low > 0:
-        label = "PARTLY SUPPORTED"
+    both_rise = act.slope_low > 0 and comp.slope_low > 0
+    diff_rows = []
+    for i, (name, fr) in enumerate(periods):
+        est, lo, hi = stats.growth_difference_ci(
+            fr["year"], fr["complaints_per_100k"], fr["activity_pct"],
+            ctx.n_boot, seed=ctx.seed + 200 + i)
+        diff_rows.append({"years": name, "complaints_minus_activity_pct_per_year": est,
+                          "low": lo, "high": hi})
+    growth_diff = pd.DataFrame(diff_rows)
+    d = growth_diff.set_index("years").loc[period]
+    if similar_ratio is not None:
+        ratio = (act.pct_per_year / comp.pct_per_year if comp.pct_per_year > 0
+                 else float("nan"))
+        label = ("NOT SUPPORTED" if not both_rise else "SUPPORTED" if ratio >= similar_ratio
+                 else "PARTLY SUPPORTED")
     else:
-        label = "NOT SUPPORTED"
+        label = "SUPPORTED IN DIRECTION" if both_rise else "NOT SUPPORTED"
+    if d.low > 0:
+        speed = "complaints rose significantly faster"
+    elif d.high < 0:
+        speed = "the inspection share rose significantly faster"
+    else:
+        speed = "the difference is not significant, which does not show equal pace either"
+    pace = (f" Complaint growth minus inspection-share growth: {d.complaints_minus_activity_pct_per_year:+.1f} "
+            f"points of % a year (bootstrap 95% CI {d.low:+.1f} to {d.high:+.1f}); {speed}.")
     jump = ""
     if len(breaks):
         above = [int(x) for x, a in zip(breaks["x"], breaks["above"]) if a]
@@ -322,16 +423,18 @@ def h4_inspections(ctx: Context, inspection_types: tuple[str, ...] = ("initial",
         f"{label} ({period}): the share of {'/'.join(kinds)} inspections finding rat activity "
         f"{direction} ({first.activity_pct:.1f}% in {int(first.year)} to {last.activity_pct:.1f}% "
         f"in {int(last.year)}; Theil-Sen {act.slope_per_year:+.2f} points/yr, 95% CI "
-        f"{act.slope_low:+.2f} to {act.slope_high:+.2f}, about {act.pct_per_year:.1f}% a year), "
-        f"while complaints per 100k rose about {comp.pct_per_year:.1f}% a year "
-        f"({comp.slope_per_year:+.1f}/yr).{jump} Highest complaint rate: {by_borough.index[0]}; "
+        f"{act.slope_low:+.2f} to {act.slope_high:+.2f}, about {act.pct_per_year:.1f}% a year, "
+        f"95% CI {act.pct_low:.1f} to {act.pct_high:.1f}), while complaints per 100k changed "
+        f"about {comp.pct_per_year:.1f}% a year (95% CI {comp.pct_low:.1f} to "
+        f"{comp.pct_high:.1f}; {comp.slope_per_year:+.1f}/yr).{pace}{jump} Highest complaint rate: {by_borough.index[0]}; "
         f"highest activity share: {by_borough['activity_pct'].idxmax()} (rank agreement Kendall "
         f"tau {rank_tau:.2f}). The original's 'Failed' label covers "
         f"{labels.failed_share.iloc[0]:.0%} of rows, including {treatment_rows:,} treatment rows; "
         f"rat activity was found in {labels.failed_share.iloc[1]:.0%} of inspections."
     )
     tables = {"h4_annual": annual.round(4), "h4_trends": trends.round(4),
-              "h4_by_borough": by_borough.round(4), "h4_original_labels": labels.round(4)}
+              "h4_by_borough": by_borough.round(4), "h4_original_labels": labels.round(4),
+              "h4_growth_difference": growth_diff.round(4)}
     if len(breaks):
         tables["h4_breaks"] = breaks.round(4)
     return Result("H4", "Rodent inspections show the same rise as 311 complaints",

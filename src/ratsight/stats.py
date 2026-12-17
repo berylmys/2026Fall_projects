@@ -120,3 +120,45 @@ def multinomial_ci(
     draws = np.array([statistic(rng.multinomial(total, probs)) for _ in range(n_boot)])
     alpha = (1 - level) / 2
     return float(np.quantile(draws, alpha)), float(np.quantile(draws, 1 - alpha))
+
+
+def relative_growth(x: np.ndarray, y: np.ndarray) -> float:
+    """Theil-Sen slope as a percentage of the series' median, per unit of x.
+
+    >>> relative_growth(np.array([0, 1, 2]), np.array([9.0, 10.0, 11.0]))
+    10.0
+    """
+    slope = stats.theilslopes(np.asarray(y, float), np.asarray(x, float))[0]
+    return float(slope / np.median(y) * 100)
+
+
+def growth_difference_ci(
+    x: np.ndarray | list[float],
+    y_a: np.ndarray | list[float],
+    y_b: np.ndarray | list[float],
+    n_boot: int = 1000,
+    level: float = 0.95,
+    seed: int | None = 0,
+) -> tuple[float, float, float]:
+    """Estimate how much faster series a grows than series b, in % a year.
+
+    Returns the difference in relative growth (:func:`relative_growth` of a minus
+    that of b) and a percentile bootstrap interval. Years are resampled in pairs,
+    so both series are always measured on the same years.
+
+    >>> x = np.arange(10)
+    >>> est, lo, hi = growth_difference_ci(x, 100 + 10 * x, 100 + 2 * x, n_boot=200, seed=1)
+    >>> round(est, 1), lo > 0
+    (5.1, True)
+    """
+    xa, a, b = (np.asarray(v, float) for v in (x, y_a, y_b))
+    est = relative_growth(xa, a) - relative_growth(xa, b)
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(n_boot):
+        idx = rng.integers(0, xa.size, xa.size)
+        if np.unique(xa[idx]).size < 3:
+            continue
+        draws.append(relative_growth(xa[idx], a[idx]) - relative_growth(xa[idx], b[idx]))
+    alpha = (1 - level) / 2
+    return est, float(np.quantile(draws, alpha)), float(np.quantile(draws, 1 - alpha))

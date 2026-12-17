@@ -13,7 +13,8 @@ import yaml
 
 from ratsight import metrics
 from ratsight.experiments import NEEDS_INSPECTIONS, Context, Result, run_experiment
-from ratsight.load import load_inspections, load_population, load_sightings, same_records
+from ratsight.load import (load_inspections, load_population, load_sightings,
+                           load_zip_population, same_records)
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
@@ -21,7 +22,8 @@ def load_config(path: str | Path) -> dict[str, Any]:
     path = Path(path)
     cfg = yaml.safe_load(path.read_text())
     base = path.parent
-    for key in ("sightings_csv", "population_csv", "duplicate_check_csv", "inspections_csv"):
+    for key in ("sightings_csv", "population_csv", "duplicate_check_csv", "inspections_csv",
+                "zip_population_csv"):
         if cfg.get("data", {}).get(key):
             cfg["data"][key] = str((base / cfg["data"][key]).resolve())
     cfg["output_dir"] = str((base / cfg.get("output_dir", "outputs")).resolve())
@@ -73,6 +75,10 @@ def main(argv: list[str] | None = None) -> list[Result]:
     if data.get("inspections_csv") and Path(data["inspections_csv"]).exists():
         ctx.inspections = load_inspections(data["inspections_csv"])
         notes.append(f"Rodent inspection rows (summary counts): {int(ctx.inspections['n'].sum()):,}")
+
+    if data.get("zip_population_csv") and Path(data["zip_population_csv"]).exists():
+        ctx.zip_population = load_zip_population(data["zip_population_csv"])
+        notes.append(f"ZIP-code population areas (MODZCTA): {ctx.zip_population['area'].nunique()}")
 
     results = []
     for name, params in cfg["experiments"].items():

@@ -12,16 +12,24 @@ Each hypothesis tests one part of the original analysis. The IDs match the code,
 
 | | Original claim | Hypothesis | Result |
 |---|---|---|---|
-| **H1** | Brooklyn has the most complaints per capita | Fixing the per-capita calculation changes the borough ranking | **Supported.** The original divided the Bronx's complaint total by Manhattan's population and mixed 2010 and 2020 census figures. Corrected, Manhattan comes first, ahead of Brooklyn. |
+| **H1** | Brooklyn has the most complaints per capita | Fixing the per-capita calculation changes the borough ranking | **Supported.** The original divided the Bronx's complaint total by Manhattan's population and mixed 2010 and 2020 census figures. Corrected, Manhattan comes first, ahead of Brooklyn. The order is the same with the 2010 census, the 2020 census or the interpolated populations. |
 | **H2** | The problem is "getting worse year after year" | Complaints per 100,000 residents trend upward from 2010 to 2022, even after grouping repeat reports | **Supported.** The rate rose by about 13.7 per 100,000 residents a year (95% CI 7.0 to 17.3), and by 9.5 a year after grouping repeat reports (about 19% of reports). The rise was not steady: it went up in 8 of 12 year-to-year comparisons and fell from 2017 to 2020. |
-| **H3** | Rats have "spread" and complaints are "more homogeneous" | Complaints became more evenly spread across ZIP codes (the Gini coefficient falls) | **Not supported.** The Gini rose slightly, from 0.550 in 2010 to 0.571 in 2022, so complaints became a little more concentrated. The original's "2016" heat map shows the 2010 complaints twice (20,918 points in two identical layers), so its maps could not show a change between those years. |
-| **H4** | Inspection results back up the complaints (pass/fail by borough, inspections next to complaints) | The share of inspections finding rat activity rises along with the complaint rate | **Partly supported.** From 2010 to 2019, the share of initial inspections finding rat activity rose from 11.0% to 12.8%, about 2.2% a year in relative terms, while the complaint rate rose about 6.5% a year. The share jumped in 2020–2022, when the number of inspections dropped sharply. The original counted baiting and clean-up visits as failed inspections (40% "failed"); counting only real inspections, rat activity was found in 17%. |
+| **H3** | Rats have "spread" and complaints are "more homogeneous" | Complaint reports became more evenly spread across ZIP codes (the Gini coefficient falls) | **Not supported.** The Gini of complaint counts rose slightly, from 0.550 in 2010 to 0.571 in 2022. Per resident (ZIP-code areas weighted by population), it also rose, from 0.364 to 0.399. Complaint reports became a little more concentrated, not more spread out. The original's "2016" heat map shows the 2010 complaints twice (20,918 points in two identical layers), so its maps could not show a change between those years. |
+| **H4** | Inspection results back up the complaints (pass/fail by borough, inspections next to complaints) | The share of inspections finding rat activity rises along with the complaint rate | **Supported in direction only.** From 2010 to 2019, the share of initial inspections finding rat activity rose from 11.0% to 12.8%, about 2.2% a year in relative terms (95% CI 0.6% to 3.8%), so inspections also point upward. The complaint rate rose about 6.5% a year, and the difference, estimated directly, is 4.2 points of % a year (bootstrap 95% CI 1.1 to 10.6): complaints rose significantly faster. The share jumped in 2020–2022, when the number of inspections dropped sharply. The original counted baiting and clean-up visits as failed inspections (40% "failed"); counting only real inspections, rat activity was found in 17%. |
 
-Overall, complaints did rise, but the evidence that rats became more common is weaker than the original suggests, and the "spread" claim does not hold up.
+Overall, complaint reports did rise, and inspectors found rat activity a little more often, but the evidence that rats became more common is weaker than the original suggests, and the "spread" claim does not hold up.
 
 Two smaller errors are checked as supplementary experiments and described in the [critique](docs/critique.md): the monthly averages (S1, the peak moves from June to July once corrected) and the effect of repeat complaints at the same address (S2).
 
-These results describe how often people reported rat sightings through 311. Changes in reporting habits, app use, and neighborhood populations can all affect those counts.
+## What the results can and cannot show
+
+None of the data count rats. 311 records show how often people **reported** rat sightings, and changes in reporting habits, app use and neighborhood populations all affect those counts. Inspection results come from properties chosen for inspection, often because of a complaint or an earlier problem, so the share finding rat activity describes inspected properties, not the whole city. The findings are about reports and inspection results; they are consistent with, but do not prove, a change in the rat population.
+
+## Assumptions and choices
+
+- **Borough populations (H1, H2, H4).** Only the 2010 and 2020 censuses are used. For 2011–2019 each borough's population is interpolated on a straight line between them (`load.population_by_year`, using `np.interp`); for 2021 and later the 2020 count is carried forward. Census estimates show NYC losing residents in 2021, so rates for 2021–22 may be slightly understated. H1 checks this choice: `outputs/tables/h1_population_sensitivity.csv` ranks the boroughs with the 2010 count, the 2020 count and the interpolated average, and the order is the same in all three.
+- **ZIP-code populations (H3).** The per-resident Gini uses NYC DOHMH's Modified ZIP Code Tabulation Areas (MODZCTA, 177 areas), which join business and single-building ZIP codes to the residential area around them, with their 2014–2018 ACS population estimates (`data/population_modzcta.csv`). The estimates cover one period, so this measure holds population fixed across years. ZIP 11249 is counted with 11211, which it was split from. Complaints with non-residential ZIP codes (17 in 2010–2022) are left out.
+- **H4 decision rule.** There is no tuning constant. H4 is "supported in direction" when both the inspection share and the complaint rate rise (95% interval of the Theil-Sen slope above zero), and "not supported" otherwise. Pace is reported separately: the difference in relative growth (complaints minus inspection share, % a year) is estimated directly, with a bootstrap interval that resamples years in pairs (`outputs/tables/h4_growth_difference.csv`). Showing that the two rose at the same pace would need an equivalence test with a margin fixed in advance; the project does not claim that. An earlier version required the inspection share to grow at least half as fast as complaints (`similar_ratio = 0.5`); that cut-off had no clear justification and was removed.
 
 ## Run the notebook
 
@@ -31,13 +39,7 @@ From this project folder, install the package and the notebook dependencies:
 python -m pip install -e ".[dev]"
 ```
 
-Put the original `Rat_Sightings.csv` in `data/raw/` and download the inspection counts, as described in the [data instructions](data/README.md):
-
-```bash
-python scripts/download_inspections.py
-```
-
-Then open the notebook and choose **Kernel → Restart & Run All**.
+Put the original `Rat_Sightings.csv` in `data/raw/`, as described in the [data instructions](data/README.md). The rodent inspection counts and the population files are already in `data/`. Then open the notebook and choose **Kernel → Restart & Run All**.
 
 ```bash
 jupyter lab notebooks/report.ipynb
@@ -50,7 +52,16 @@ python -m ratsight.run --config config.yaml
 python -m pytest
 ```
 
-The tests include a run of the report in a fresh kernel with a small sample dataset.
+The tests include a run of the report in a fresh kernel with a small synthetic dataset.
+
+**Without the 95 MB file.** `data/sample/Rat_Sightings_sample.csv` is a 5% random sample of the 311 records (about 11,000 rows, made by `scripts/make_sample.py`). It runs every experiment, including H4:
+
+```bash
+python -m ratsight.run --config config_sample.yaml      # writes to outputs_sample/
+RATSIGHT_CONFIG=config_sample.yaml jupyter lab notebooks/report.ipynb
+```
+
+Counts in the sample are about 1/20 of the real ones, so use it to check the code runs, and quote results from the full data.
 
 ## Where to look next
 
@@ -74,6 +85,9 @@ The tests include a run of the report in a fresh kernel with a small sample data
   <https://www.nyc.gov/assets/planning/download/pdf/data-maps/nyc-population/census2010/t_pl_p5_nyc.pdf> and
   2020 Census redistricting data,
   <https://www.nyc.gov/assets/districting/downloads/pdf/dcp-presentation-5-11-22.pdf>
+- NYC DOHMH via NYC Open Data. *Modified Zip Code Tabulation Areas (MODZCTA)*, dataset
+  pri4-ifjk, column `pop_est` (2014–2018 ACS 5-year estimates).
+  <https://data.cityofnewyork.us/d/pri4-ifjk>
 - Methods: Sen, P. K. (1968). Estimates of the regression coefficient based on
   Kendall's tau. *JASA* 63(324). Mann, H. B. (1945). Nonparametric tests against
   trend. *Econometrica* 13(3). Implemented with `scipy.stats.theilslopes` and

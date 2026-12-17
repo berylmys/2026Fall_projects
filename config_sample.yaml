@@ -1,0 +1,42 @@
+# Experiment settings for the small sample in data/sample/ (about 5% of the 311 rows).
+# Use it to check that everything runs; quote results from config.yaml.
+data:
+  # Raw data file (see data/README.md)
+  sightings_csv: data/sample/Rat_Sightings_sample.csv
+  population_csv: data/population_boroughs.csv
+  # Optional file for checking whether both exports have the same records
+  duplicate_check_csv: data/raw/Rats__Heat_Map.csv
+  # DOHMH rodent inspection counts (made by scripts/download_inspections.py)
+  inspections_csv: data/Rodent_Inspection_summary.csv
+  # Population of NYC DOHMH Modified ZIP Code Tabulation Areas (2014-18 ACS), for H3
+  zip_population_csv: data/population_modzcta.csv
+
+output_dir: outputs_sample
+years: complete        # Use full years or list them, e.g. [2012, 2013, 2014]
+seed: 597
+n_boot: 200
+
+experiments:
+  # Main hypotheses: one for each claim in the original analysis
+  h1_per_capita:            # "Brooklyn has the most complaints per capita"
+    per: 10000
+  h2_trend:                 # "getting worse year after year"
+    per: 100000
+    repeat_window_days: 30
+    baseline_end: 2019
+    test_years: [2021, 2022]
+  h3_concentration:         # "rats have spread" (heat maps)
+    unit: Incident Zip
+    top_fraction: 0.1
+    map_years: [2010, 2016, 2022]   # the three heat maps in the original
+  h4_inspections:           # the original's inspection analysis
+    inspection_types: [initial]   # initial = complaint-driven or proactive first visits
+    per: 100000
+    baseline_end: 2019            # also test the trend up to this year (inspections fell in 2020-21)
+    # No fixed growth-ratio threshold: "supported in direction" if both series rise. The
+    # growth difference is estimated separately (see h4_inspections docstring).
+
+  # Supplementary checks (reported in docs/critique.md, not main hypotheses)
+  s1_seasonality: {}
+  s2_repeats:
+    windows: [7, 30, 90]

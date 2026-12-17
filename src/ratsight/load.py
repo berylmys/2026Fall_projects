@@ -148,7 +148,13 @@ def load_population(path: str | Path) -> pd.DataFrame:
 def population_by_year(anchors: pd.DataFrame, years: list[int]) -> pd.DataFrame:
     """Estimate populations between census years using a straight line.
 
-    Outside those years, use the closest census count.
+    Between the 2010 and 2020 censuses, each borough's population is linearly
+    interpolated (``np.interp``). Outside those years the closest census count is
+    carried forward or back, so 2021-2023 use the 2020 census. This is an
+    assumption: the Census Bureau's post-2020 estimates show NYC losing residents
+    in 2021, so rates for 2021-22 may be slightly understated. H1 reports the
+    borough ranking under the 2010 count, the 2020 count and this interpolation
+    (table ``h1_population_sensitivity``).
 
     >>> anchors = pd.DataFrame({"borough": ["Bronx", "Bronx"],
     ...                         "year": [2010, 2020], "population": [100, 200]})
@@ -164,6 +170,43 @@ def population_by_year(anchors: pd.DataFrame, years: list[int]) -> pd.DataFrame:
             for y, v in zip(years, values)
         )
     return pd.DataFrame(rows)
+
+
+# ZIP codes created after the 2010 ZCTAs that MODZCTA areas are built on.
+# 11249 (Williamsburg waterfront) was split from 11211 in 2011.
+ZIP_ALIASES: dict[str, str] = {"11249": "11211"}
+
+
+def load_zip_population(path: str | Path) -> pd.DataFrame:
+    r"""Read the MODZCTA population file and return one row per ZIP code.
+
+    NYC DOHMH's Modified ZIP Code Tabulation Areas (MODZCTA) join small
+    business or single-building ZIP codes to the residential area around them,
+    so every area has residents. The file lists, for each area, the ZCTAs it
+    contains and its population estimate (``pop_est``, 2014-2018 ACS 5-year).
+
+    Returns columns ``zip``, ``area`` (the MODZCTA) and ``population`` (the
+    area's population, repeated for every ZIP in it).
+
+    >>> import io
+    >>> csv = io.StringIO("modzcta,zcta,pop_est\n10001,\"10001, 10119\",23072\n"
+    ...                   "11211,11211,102624\n99999,99999,0\n")
+    >>> out = load_zip_population(csv)
+    >>> out["zip"].tolist(), out["area"].tolist()
+    (['10001', '10119', '11211', '11249'], ['10001', '10001', '11211', '11211'])
+    """
+    raw = pd.read_csv(path, dtype={"modzcta": "string", "zcta": "string"})
+    raw = raw[raw["pop_est"] > 0]
+    rows = [
+        {"zip": z.strip(), "area": str(r.modzcta), "population": int(r.pop_est)}
+        for r in raw.itertuples() for z in str(r.zcta).split(",")
+    ]
+    out = pd.DataFrame(rows)
+    area_of = dict(zip(out["zip"], out["area"]))
+    extra = [{"zip": z, "area": area_of[target],
+              "population": int(out.loc[out["zip"] == target, "population"].iloc[0])}
+             for z, target in ZIP_ALIASES.items() if target in area_of and z not in area_of]
+    return pd.concat([out, pd.DataFrame(extra)], ignore_index=True)
 
 
 def file_sha256(path: str | Path, chunk_size: int = 1 << 20) -> str:

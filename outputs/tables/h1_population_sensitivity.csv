@@ -1,0 +1,6 @@
+borough,census_2010_rate,census_2020_rate,interpolated_rate,census_2010_rank,census_2020_rank,interpolated_rank
+Manhattan,368.04,344.49,353.37,1,1,1
+Brooklyn,318.51,291.58,301.6,2,2,2
+Bronx,292.85,275.44,282.03,3,3,3
+Staten Island,190.15,179.79,183.72,4,4,4
+Queens,147.39,136.68,140.7,5,5,5
