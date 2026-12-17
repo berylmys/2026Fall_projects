@@ -79,30 +79,36 @@ def periods(start: str, end: str) -> list[tuple[int, pd.Timestamp, pd.Timestamp]
     return out
 
 
-def fetch(start: pd.Timestamp, end_exclusive: pd.Timestamp) -> pd.DataFrame:
-    """Fetch grouped counts for one date range, retrying when the API is busy."""
+def request_csv(params: dict[str, str], endpoint: str = ENDPOINT,
+                dtype: object = None) -> pd.DataFrame:
+    """Get one page of CSV from the Open Data API, retrying when it is busy."""
     headers = {}
     if os.environ.get("SODA_APP_TOKEN"):
         headers["X-App-Token"] = os.environ["SODA_APP_TOKEN"]
+    for attempt in range(1, RETRIES + 1):
+        try:
+            resp = requests.get(endpoint, params=params, headers=headers, timeout=TIMEOUT)
+            if resp.status_code == 200:
+                return pd.read_csv(io.StringIO(resp.text), dtype=dtype)
+            problem = f"HTTP {resp.status_code}: {resp.text[:300]}"
+            if resp.status_code not in (429, 500, 502, 503, 504):
+                raise RuntimeError(f"Open Data API refused the query. {problem}")
+        except requests.exceptions.RequestException as err:
+            problem = f"{type(err).__name__}"
+        if attempt == RETRIES:
+            raise TimeoutError(f"Gave up after {RETRIES} tries ({problem})")
+        wait = 15 * attempt
+        print(f"    busy ({problem.splitlines()[0][:80]}); retrying in {wait}s")
+        time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
+def fetch(start: pd.Timestamp, end_exclusive: pd.Timestamp) -> pd.DataFrame:
+    """Fetch grouped counts for one date range."""
     pages, offset = [], 0
     while True:
-        params = build_query(start, end_exclusive, offset)
-        for attempt in range(1, RETRIES + 1):
-            try:
-                resp = requests.get(ENDPOINT, params=params, headers=headers, timeout=TIMEOUT)
-                if resp.status_code == 200:
-                    break
-                problem = f"HTTP {resp.status_code}: {resp.text[:300]}"
-                if resp.status_code not in (429, 500, 502, 503, 504):
-                    raise RuntimeError(f"Open Data API refused the query. {problem}")
-            except requests.exceptions.RequestException as err:
-                problem = f"{type(err).__name__}"
-            if attempt == RETRIES:
-                raise TimeoutError(f"Gave up after {RETRIES} tries ({problem})")
-            wait = 15 * attempt
-            print(f"    busy ({problem.splitlines()[0][:80]}); retrying in {wait}s")
-            time.sleep(wait)
-        page = pd.read_csv(io.StringIO(resp.text), dtype={"zip_code": "string"})
+        page = request_csv(build_query(start, end_exclusive, offset),
+                           dtype={"zip_code": "string"})
         pages.append(page)
         if len(page) < PAGE_SIZE:
             return pd.concat(pages, ignore_index=True)

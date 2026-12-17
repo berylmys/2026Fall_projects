@@ -109,3 +109,29 @@ def inspections_path(tmp_path: Path) -> Path:
     path = tmp_path / "inspections.csv"
     make_inspection_summary([2015, 2016, 2017, 2018, 2019, 2020]).to_csv(path, index=False)
     return path
+
+
+def make_inspection_sites(years: list[int]) -> pd.DataFrame:
+    """Make a site table in the format of scripts/build_inspection_sites.py.
+
+    Rats are found at 10% of apartment buildings with no history and 40% of those with
+    rats found before, every year. The second group grows, so only the mix changes.
+    """
+    rows = []
+    for i, year in enumerate(years):
+        for history, n, rate in (("not inspected", 1000 - 100 * i, 0.1),
+                                 ("rats found before", 100 + 100 * i, 0.4)):
+            active = round(n * rate)
+            for outcome, count in (("rat_activity", active), ("passed", n - active)):
+                rows.append({"year": year, "borough": "Bronx", "land_use": "Apartment buildings",
+                             "history": history, "block_lots": "1", "outcome": outcome,
+                             "n": count})
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def sites_path(tmp_path: Path) -> Path:
+    """Save a fake site table covering the complete years of raw_df."""
+    path = tmp_path / "inspection_sites.csv"
+    make_inspection_sites([2015, 2016, 2017, 2018, 2019]).to_csv(path, index=False)
+    return path

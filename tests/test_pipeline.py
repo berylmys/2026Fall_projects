@@ -7,20 +7,25 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ratsight import experiments, load, metrics, run
+from ratsight import experiments, load, metrics, run, sites
+
+S3_PARAMS = {"base_years": [2015, 2016], "new_years": [2018, 2019], "early_years": [2015],
+             "first_year": 2015}
 
 
 @pytest.fixture
-def ctx(raw_df, population_path, inspections_path, tmp_path):
+def ctx(raw_df, population_path, inspections_path, sites_path, tmp_path):
     df = load.clean_sightings(raw_df)
     return experiments.Context(df, load.load_population(population_path),
                                metrics.complete_years(df), tmp_path, seed=1, n_boot=50,
-                               inspections=load.load_inspections(inspections_path))
+                               inspections=load.load_inspections(inspections_path),
+                               inspection_sites=sites.load_sites(sites_path))
 
 
 @pytest.mark.parametrize("name", sorted(experiments.EXPERIMENTS))
 def test_each_experiment_runs(ctx, name):
-    params = {"h2_trend": {"baseline_end": 2017, "test_years": [2018, 2019]}}.get(name)
+    params = {"h2_trend": {"baseline_end": 2017, "test_years": [2018, 2019]},
+              "s3_sites": S3_PARAMS}.get(name)
     result = experiments.run_experiment(name, ctx, params)
     assert result.verdict
     assert result.tables
@@ -154,3 +159,23 @@ def test_h3_reproduces_original_heatmap_bug(ctx):
 def test_h3_skips_map_table_when_years_missing(ctx):
     res = experiments.run_experiment("h3_concentration", ctx)  # default 2010/2016/2022
     assert "h3_original_maps" not in res.tables
+
+
+def test_s3_attributes_a_pure_mix_change_to_the_mix(ctx):
+    res = experiments.run_experiment("s3_sites", ctx, S3_PARAMS)
+    parts = res.tables["s3_decomposition"].set_index(["grouped_by", "year"])
+    row = parts.loc[("earlier visits", 2019)]
+    assert row["change"] > 5 and row["within"] == pytest.approx(0, abs=0.01)
+    # Land use never changes here, so on its own it explains nothing.
+    assert parts.loc[("land use", 2019), "mix"] == pytest.approx(0, abs=0.01)
+    assert res.verdict.startswith("SUPPORTED")
+
+
+def test_runner_skips_s3_without_site_table(tmp_path, csv_path, population_path):
+    cfg = {"data": {"sightings_csv": str(csv_path), "population_csv": str(population_path),
+                    "inspection_sites_csv": str(tmp_path / "missing.csv")},
+           "output_dir": str(tmp_path / "out"), "n_boot": 20,
+           "experiments": {"s2_repeats": {}, "s3_sites": S3_PARAMS}}
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg))
+    assert [r.key for r in run.main(["--config", str(cfg_path)])] == ["S2"]

@@ -1,0 +1,44 @@
+,year,history,inspections,share_pct,activity_pct
+0,2012,"inspected, no rats found",69813,54.79,5.76
+1,2012,not inspected,43425,34.08,4.59
+2,2012,rats found before,14180,11.13,37.19
+3,2012,unknown lot,1,0.0,0.0
+4,2013,"inspected, no rats found",57195,61.19,7.0
+5,2013,not inspected,19443,20.8,7.12
+6,2013,rats found before,16829,18.01,34.44
+7,2014,"inspected, no rats found",58676,61.01,5.99
+8,2014,not inspected,19934,20.73,8.62
+9,2014,rats found before,17564,18.26,31.94
+10,2014,unknown lot,4,0.0,0.0
+11,2015,"inspected, no rats found",53087,54.44,6.83
+12,2015,not inspected,26997,27.69,9.52
+13,2015,rats found before,17423,17.87,33.17
+14,2015,unknown lot,1,0.0,100.0
+15,2016,"inspected, no rats found",67909,54.94,7.81
+16,2016,not inspected,35110,28.41,9.03
+17,2016,rats found before,20573,16.65,36.09
+18,2016,unknown lot,5,0.0,40.0
+19,2017,"inspected, no rats found",101472,59.11,6.43
+20,2017,not inspected,38601,22.49,8.68
+21,2017,rats found before,31580,18.4,35.39
+22,2017,unknown lot,5,0.0,40.0
+23,2018,"inspected, no rats found",112684,62.99,5.46
+24,2018,not inspected,28089,15.7,9.97
+25,2018,rats found before,38108,21.3,30.72
+26,2018,unknown lot,8,0.0,12.5
+27,2019,"inspected, no rats found",97787,55.41,6.97
+28,2019,not inspected,39979,22.65,6.35
+29,2019,rats found before,38703,21.93,34.19
+30,2019,unknown lot,3,0.0,66.67
+31,2020,"inspected, no rats found",29182,52.15,10.08
+32,2020,not inspected,10420,18.62,14.56
+33,2020,rats found before,16354,29.22,40.58
+34,2020,unknown lot,5,0.01,60.0
+35,2021,"inspected, no rats found",33650,49.9,15.95
+36,2021,not inspected,15084,22.37,25.81
+37,2021,rats found before,18701,27.73,54.17
+38,2021,unknown lot,6,0.01,33.33
+39,2022,"inspected, no rats found",60901,36.43,13.54
+40,2022,not inspected,64560,38.62,15.19
+41,2022,rats found before,41708,24.95,49.68
+42,2022,unknown lot,6,0.0,16.67

@@ -116,6 +116,32 @@ def plot_concentration(conc: pd.DataFrame, path: Path,
     return _save(fig, path)
 
 
+def plot_sites(profile: pd.DataFrame, decomposition: pd.DataFrame, path: Path) -> Path:
+    """Two panels: what was inspected each year, and site mix vs change within site groups.
+
+    ``profile`` has a year column and one column (in %) per line. ``decomposition`` has
+    one row per year with ``mix`` and ``within`` in percentage points.
+    """
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.8), width_ratios=[3, 2])
+    columns = [c for c in profile.columns if c != "year"]
+    for i, col in enumerate(columns):
+        left.plot(profile["year"], profile[col], color=SERIES[i], linewidth=2, marker="o",
+                  markersize=5, label=col)
+    left.set_ylim(0, 138)  # room for the legend above 100%
+    left.set_yticks(range(0, 101, 20))
+    left.legend(frameon=False, labelcolor=TEXT, fontsize=8, loc="upper left")
+    _style(left, "S3  Kinds of sites inspected", "% of initial inspections")
+    x = range(len(decomposition))
+    right.bar(x, decomposition["mix"], 0.55, color=SERIES[0], label="Different mix of sites")
+    right.bar(x, decomposition["within"], 0.55, bottom=decomposition["mix"], color=SERIES[1],
+              label="More rats found at similar sites")
+    right.set_xticks(list(x), decomposition["year"].astype(int).astype(str))
+    right.set_ylim(top=float(decomposition["change"].max()) * 1.35)
+    right.legend(frameon=False, labelcolor=TEXT, fontsize=8, loc="upper left")
+    _style(right, "Rise in the share finding rats", "percentage points above the base years")
+    return _save(fig, path)
+
+
 def plot_index_comparison(annual: pd.DataFrame, path: Path, series: dict[str, str]) -> Path:
     """Several annual series on one chart, each scaled so its first year = 100."""
     fig, ax = plt.subplots(figsize=(8, 4.5))

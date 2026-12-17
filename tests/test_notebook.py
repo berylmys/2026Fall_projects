@@ -21,10 +21,11 @@ NOTEBOOK = ROOT / "notebooks" / "report.ipynb"
 
 
 def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, inspections_path,
-                                     monkeypatch):
+                                     sites_path, monkeypatch):
     cfg = {
         "data": {"sightings_csv": str(csv_path), "population_csv": str(population_path),
-                 "inspections_csv": str(inspections_path)},
+                 "inspections_csv": str(inspections_path),
+                 "inspection_sites_csv": str(sites_path)},
         "output_dir": "out",
         "years": "complete",
         "seed": 1,
@@ -36,6 +37,8 @@ def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, inspec
             "h3_concentration": {"unit": "Incident Zip", "top_fraction": 0.1,
                                  "map_years": [2015, 2017, 2019]},
             "h4_inspections": {"inspection_types": ["initial"], "baseline_end": 2017},
+            "s3_sites": {"base_years": [2015, 2016], "new_years": [2018, 2019],
+                         "early_years": [2015], "first_year": 2015},
         },
     }
     cfg_path = tmp_path / "config.yaml"
@@ -54,7 +57,8 @@ def test_notebook_runs_top_to_bottom(tmp_path, csv_path, population_path, inspec
     client.execute()  # raises CellExecutionError if any cell fails
 
     out = tmp_path / "out"
-    for name in ["h1_per_capita", "h2_trends", "h3_concentration", "h4_annual"]:
+    for name in ["h1_per_capita", "h2_trends", "h3_concentration", "h4_annual",
+                 "s3_decomposition"]:
         assert (out / "tables" / f"{name}.csv").exists()
     assert (out / "figures" / "h1_per_capita.png").exists()
     assert (out / "figures" / "h4_inspections.png").exists()

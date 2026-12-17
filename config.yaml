@@ -9,6 +9,8 @@ data:
   inspections_csv: data/Rodent_Inspection_summary.csv
   # Population of NYC DOHMH Modified ZIP Code Tabulation Areas (2014-18 ACS), for H3
   zip_population_csv: data/population_modzcta.csv
+  # Initial inspections by land use and earlier visits (scripts/build_inspection_sites.py), for S3
+  inspection_sites_csv: data/inspection_sites.csv
 
 output_dir: outputs
 years: complete        # Use full years or list them, e.g. [2012, 2013, 2014]
@@ -39,3 +41,8 @@ experiments:
   s1_seasonality: {}
   s2_repeats:
     windows: [7, 30, 90]
+  s3_sites:                  # did different sites cause the jump in H4 after 2019?
+    base_years: [2015, 2016, 2017, 2018, 2019]
+    new_years: [2020, 2021, 2022]
+    early_years: [2012, 2013]   # also split the 2012-13 to 2019 rise that H4 relies on
+    first_year: 2012         # first year with a full two-year look-back

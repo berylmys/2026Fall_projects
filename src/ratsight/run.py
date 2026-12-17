@@ -12,9 +12,10 @@ from typing import Any
 import yaml
 
 from ratsight import metrics
-from ratsight.experiments import NEEDS_INSPECTIONS, Context, Result, run_experiment
+from ratsight.experiments import NEEDS_INSPECTIONS, NEEDS_SITES, Context, Result, run_experiment
 from ratsight.load import (load_inspections, load_population, load_sightings,
                            load_zip_population, same_records)
+from ratsight.sites import load_sites
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
@@ -23,7 +24,7 @@ def load_config(path: str | Path) -> dict[str, Any]:
     cfg = yaml.safe_load(path.read_text())
     base = path.parent
     for key in ("sightings_csv", "population_csv", "duplicate_check_csv", "inspections_csv",
-                "zip_population_csv"):
+                "zip_population_csv", "inspection_sites_csv"):
         if cfg.get("data", {}).get(key):
             cfg["data"][key] = str((base / cfg["data"][key]).resolve())
     cfg["output_dir"] = str((base / cfg.get("output_dir", "outputs")).resolve())
@@ -80,11 +81,20 @@ def main(argv: list[str] | None = None) -> list[Result]:
         ctx.zip_population = load_zip_population(data["zip_population_csv"])
         notes.append(f"ZIP-code population areas (MODZCTA): {ctx.zip_population['area'].nunique()}")
 
+    if data.get("inspection_sites_csv") and Path(data["inspection_sites_csv"]).exists():
+        ctx.inspection_sites = load_sites(data["inspection_sites_csv"])
+        notes.append(f"Initial inspections in the site table (S3): "
+                     f"{int(ctx.inspection_sites['n'].sum()):,}")
+
     results = []
     for name, params in cfg["experiments"].items():
         if name in NEEDS_INSPECTIONS and ctx.inspections is None:
             print(f"[skip] {name}: no inspection data (run scripts/download_inspections.py)")
             notes.append(f"Skipped {name}: inspection data not found")
+            continue
+        if name in NEEDS_SITES and ctx.inspection_sites is None:
+            print(f"[skip] {name}: no site table (run scripts/build_inspection_sites.py)")
+            notes.append(f"Skipped {name}: inspection site table not found")
             continue
         result = run_experiment(name, ctx, params)
         write_result(result, out_dir)

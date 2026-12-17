@@ -169,7 +169,7 @@ def test_sample_config_runs_everything(tmp_path):
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg))
     results = run.main(["--config", str(cfg_path)])
-    assert [r.key for r in results] == ["H1", "H2", "H3", "H4", "S1", "S2"]
+    assert [r.key for r in results] == ["H1", "H2", "H3", "H4", "S1", "S2", "S3"]
     assert "h3_per_capita" in results[2].tables
 
 

@@ -14,3 +14,23 @@ Changes made after the peer review of December 2026. All results come from
 | **Wording:** complaints and inspections are not direct measures of rats | New README section "What the results can and cannot show"; conclusions in the README and notebook reworded. | Wording only. |
 
 Tests: 19 new tests in `tests/test_revisions.py` and `stats.py` doctests plus 2 tests and a doctest for `per_capita_rates` (85 in total, all passing).
+
+## Follow-up question: did the 2020 jump come from prioritizing sites with rats?
+
+The notebook said the jump in H4 after 2019 may come from inspecting more urgent sites, but
+did not test it, and the inspection records do not give the type of site. New supplementary
+check S3 downloads the inspections with their tax lot, adds land use from PLUTO, and checks
+earlier visits to the same lot.
+
+- **2020: mostly yes.** 5.8 of the 7.5-point rise over 2015–2019 comes from a different mix
+  of sites: more lots where rats had been found in the past two years (22% to 29% of
+  inspections) and fewer whole-block sweeps (single-lot visits 12% to 23%).
+- **2021 and 2022: mostly no.** The mix accounts for 6.7 of 16.4 points and 3.1 of 10.9. The
+  rest is rats found more often at similar sites. That may be more rats, or targeting the data
+  do not show, such as visits that follow a 311 complaint.
+- **Site type is not the reason.** Land use alone accounts for 0.4 of the 7.5 points in 2020.
+- **Effect on H4.** The verdict is unchanged, but 1.2 of the 2.6-point rise from 2012–13 to 2019
+  also comes from the mix of sites, so the evidence from inspections is weaker than it looks.
+
+The 2020 result holds with a one-year or three-year look-back (5.8 and 6.4 points) and with
+2019 alone as the base year (6.1 of 7.0 points).
